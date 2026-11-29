@@ -128,7 +128,9 @@ say "Archy47 Shell and drivers, prepared ahead"
 mkdir -p "$src/prebuilt"
 "$src/shell/build.sh" "$src/prebuilt/shell"
 # The installed system uses this shell while its build inputs still match (steps/30-system.sh).
-cat "$src"/VERSION "$src"/shell/build.sh "$src"/shell/rebrand.py | sha256sum | cut -d' ' -f1 > "$src/prebuilt/shell.key"
+# Same inputs, same order, as Archy47's steps/30-system.sh checks.
+{ cat "$src"/VERSION "$src"/shell/build.sh "$src"/shell/rebrand.py
+  find "$src"/shell/overlay -type f | LC_ALL=C sort | xargs cat; } | sha256sum | cut -d' ' -f1 > "$src/prebuilt/shell.key"
 eval "$(grep -E '^LINUWU_(REPO|COMMIT)=' "$src/hardware/predator-triton-500se/install.sh")"
 git clone -q "$LINUWU_REPO" "$src/prebuilt/linuwu-sense"
 git -C "$src/prebuilt/linuwu-sense" -c advice.detachedHead=false checkout -q "$LINUWU_COMMIT"
