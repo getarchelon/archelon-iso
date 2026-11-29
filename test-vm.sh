@@ -8,7 +8,7 @@
 # 2. First boot: logs in on the console; Archy47 finishes setting up (unattended in test
 #    mode), reports to the serial port and restarts.
 # 3. Desktop: logs in at the login screen and saves screenshots of the fresh desktop,
-#    the launcher and tiled terminals (vm/shot-*.png).
+#    the launcher, four colour themes and tiled terminals (vm/shot-*.png).
 # Exits non-zero if the install or the first-boot setup fails.
 # The container script is single-quoted on purpose: it expands inside the container.
 # shellcheck disable=SC2016
@@ -58,15 +58,32 @@ echo "== first boot and desktop (up to $MINUTES minutes)"
 keys() {   # type a string with sendkey
   python3 -c "
 import sys
-m = {\" \": \"spc\", \"-\": \"minus\", \".\": \"dot\", \"/\": \"slash\"}
+m = {\" \": \"spc\", \"-\": \"minus\", \".\": \"dot\", \"/\": \"slash\", \";\": \"semicolon\"}
 for c in sys.argv[1]:
     print(\"sendkey \" + m.get(c, c))
-" "$1"
+" "$1" | while read -r k; do echo "$k"; sleep 0.08; done   # too fast and keys get dropped
 }
 shot() { echo "screendump /vm/shot-$1.ppm"; }
+# Mean brightness of the screen now (0-255). The text console is ~4, the login screen
+# (black, one small box) under 1.5, the desktop with its wallpaper well above 3.
+brightness() {
+  echo "screendump /vm/probe.ppm" >&3; sleep 2   # fd 3: the monitor, even inside $(...)
+  python3 -c "from PIL import Image, ImageStat; print(int(ImageStat.Stat(Image.open(\"/vm/probe.ppm\").convert(\"L\")).mean[0] * 10))" 2>/dev/null || echo 0
+}
+# Wait (up to $2 seconds) until brightness, x10, is in [$1).
+wait_screen() {   # wait_screen LOW HIGH SECONDS
+  local t=0 b ok=0
+  while ((t < $3)); do
+    b=$(brightness); t=$((t + 7))
+    if ((b >= $1 && b < $2)); then ok=$((ok + 1)); ((ok >= 2)) && return 0; else ok=0; fi
+    sleep 5
+  done
+  return 1
+}
 touch firstboot-serial.log
 start=$SECONDS
 {
+  exec 3>&1
   sleep 40; shot 00-console
   keys tester; echo "sendkey ret"; sleep 3; keys tester; echo "sendkey ret"
   n=1
@@ -76,13 +93,24 @@ start=$SECONDS
   done
   if grep -aq "ARCHY47-TEST: first boot ok" firstboot-serial.log; then
     # Restarting into the login screen, then the desktop.
-    sleep 60; shot 02-greeter
-    keys tester; echo "sendkey ret"; sleep 2; keys tester; echo "sendkey ret"
-    sleep 75; shot desktop
+    sleep 10
+    for try in 1 2 3; do
+      wait_screen 1 15 300 || true; shot 02-greeter
+      keys tester; echo "sendkey ret"; sleep 2; keys tester; echo "sendkey ret"
+      wait_screen 30 2560 90 && break
+      echo "sendkey esc"; sleep 1; echo "sendkey esc"; sleep 2   # back to a fresh prompt
+    done
+    sleep 15; shot desktop
     echo "sendkey meta_l-spc"; sleep 4; shot launcher; echo "sendkey esc"; sleep 2
-    echo "sendkey meta_l-ret"; sleep 6; keys fastfetch; echo "sendkey ret"; sleep 3
-    echo "sendkey meta_l-ret"; sleep 6; keys btop; echo "sendkey ret"; sleep 3
-    echo "sendkey meta_l-ret"; sleep 6; keys "ls -la /usr/share/archy47"; echo "sendkey ret"
+    # Each theme set from a terminal that then closes, so the desktop is clear; ends on
+    # the default, crimson.
+    for t in ember violet ocean crimson; do
+      echo "sendkey meta_l-ret"; sleep 9; keys "archy47-theme $t; exit"; echo "sendkey ret"
+      sleep 12; shot "theme-$t"
+    done
+    echo "sendkey meta_l-ret"; sleep 9; keys fastfetch; echo "sendkey ret"; sleep 3
+    echo "sendkey meta_l-ret"; sleep 9; keys btop; echo "sendkey ret"; sleep 3
+    echo "sendkey meta_l-ret"; sleep 9; keys "ls -la /usr/share/archy47"; echo "sendkey ret"
     sleep 8; shot windows
   fi
   sleep 2; echo quit

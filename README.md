@@ -3,7 +3,7 @@
 <h1 align="center">Archy47 USB image</h1>
 <p align="center"><b>Install the agentic Arch Linux from a USB stick. No internet needed.</b></p>
 
-<p align="center"><img src="https://raw.githubusercontent.com/krnblds/archy47/main/docs/screenshots/desktop.png" alt="The Archy47 desktop: a floating glass bar, and clock, weather, calendar and agent-limit widgets over a crimson silk wallpaper" width="860"></p>
+<p align="center"><img src="https://raw.githubusercontent.com/krnblds/archy47/main/docs/screenshots/desktop.png" alt="The Archy47 desktop: a flat black bar on the top edge, and clock, weather, calendar and agent-limit widgets over the black-and-red Archy47 wallpaper" width="860"></p>
 
 A bootable USB image that installs [Archy47](https://github.com/krnblds/archy47) with
 **no internet connection and no downloads**. Every package Archy47 needs, for any GPU
