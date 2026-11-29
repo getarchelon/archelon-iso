@@ -142,6 +142,8 @@ jobs:
         run: |
           docker run --rm --privileged -v "$PWD:/build" -w /build \
             -e ARCHY47_REF archlinux:latest ./build.sh
+          # The container builds as root; later steps write next to the image (release notes).
+          sudo chown -R "$(id -u):$(id -g)" out
 
       - name: Check the files
         if: env.GO == 'true'
