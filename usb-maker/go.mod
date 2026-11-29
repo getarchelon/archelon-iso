@@ -1,3 +1,3 @@
-module github.com/krnblds/archy47-iso/usb-maker
+module github.com/archylab/archy47-iso/usb-maker
 
 go 1.22

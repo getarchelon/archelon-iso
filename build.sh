@@ -18,7 +18,7 @@
 # shellcheck disable=SC2046,SC2016,SC2012
 set -Eeuo pipefail
 
-ARCHY47_REPO=${ARCHY47_REPO:-https://github.com/krnblds/archy47.git}
+ARCHY47_REPO=${ARCHY47_REPO:-https://github.com/archylab/archy47.git}
 ARCHY47_REF=${ARCHY47_REF:-main}
 here=$(cd "$(dirname "$0")" && pwd)
 work=${WORK:-$here/work}
@@ -172,7 +172,7 @@ for e in "$profile"/efiboot/loader/entries/*.conf; do
   sed -i -E '/^options/ s/$/ quiet splash loglevel=3 vt.global_cursor_default=0/' "$e"
 done
 mkdir -p "$profile/airootfs/usr/share/archy47" "$profile/airootfs/etc/pacman.d/hooks"
-sed -e "s|@VERSION@|$version|" -e "s|@URL@|https://github.com/krnblds/archy47|g" \
+sed -e "s|@VERSION@|$version|" -e "s|@URL@|https://github.com/archylab/archy47|g" \
   "$src/branding/os-release.in" > "$profile/airootfs/usr/share/archy47/os-release"
 # /etc/os-release belongs to the filesystem package, so point it at Archy47's at boot.
 mkdir -p "$profile/airootfs/etc/tmpfiles.d"

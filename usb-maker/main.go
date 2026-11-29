@@ -23,7 +23,7 @@ import (
 )
 
 const (
-	repo    = "krnblds/archy47-iso"
+	repo    = "archylab/archy47-iso"
 	appName = "Archy47 USB Maker"
 )
 

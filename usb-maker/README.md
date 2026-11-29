@@ -8,7 +8,7 @@ There's nothing to join or type.
 ## Use it
 
 Download the file for your computer from the newest
-[release](https://github.com/krnblds/archy47-iso/releases/latest) and run it. It opens in
+[release](https://github.com/archylab/archy47-iso/releases/latest) and run it. It opens in
 your browser. That page only runs on your computer.
 
 | Computer | File | First start |

@@ -2,7 +2,7 @@
 # shellcheck disable=SC2034
 iso_name="archy47"
 iso_label="ARCHY47_@LABEL@"
-iso_publisher="Archy47 <https://github.com/krnblds/archy47>"
+iso_publisher="Archy47 <https://github.com/archylab/archy47>"
 iso_application="Archy47 installer"
 iso_version="@STAMP@"
 install_dir="arch"

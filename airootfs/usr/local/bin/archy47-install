@@ -220,7 +220,7 @@ echo "KEYMAP=$KEYMAP" > "$MNT/etc/vconsole.conf"
 echo "$HOST" > "$MNT/etc/hostname"
 # Named Archy47 from the first boot (the Archy47 installer keeps it so through updates).
 mkdir -p "$MNT/usr/share/archy47"
-sed -e "s|@VERSION@|$(cat "$ARCHY47_ROOT/VERSION")|" -e "s|@URL@|https://github.com/krnblds/archy47|g" \
+sed -e "s|@VERSION@|$(cat "$ARCHY47_ROOT/VERSION")|" -e "s|@URL@|https://github.com/archylab/archy47|g" \
   "$ARCHY47_ROOT/branding/os-release.in" > "$MNT/usr/share/archy47/os-release"
 rm -f "$MNT/etc/os-release" && cp "$MNT/usr/share/archy47/os-release" "$MNT/etc/os-release"
 printf '127.0.0.1 localhost\n::1       localhost\n127.0.1.1 %s.localdomain %s\n' "$HOST" "$HOST" > "$MNT/etc/hosts"
