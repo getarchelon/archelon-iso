@@ -99,6 +99,9 @@ jobs:
           for t in linux/amd64 windows/amd64 darwin/arm64 darwin/amd64; do
             GOOS=${t%/*} GOARCH=${t#*/} go vet ./...
           done
+      - name: USB Maker tests (release lookup, resumed downloads, writer, page security)
+        working-directory: usb-maker
+        run: go test -count=1 ./...
 
   build:
     needs: [decide, lint]

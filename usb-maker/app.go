@@ -268,6 +268,10 @@ func (a *App) routes(token string) http.Handler {
 			a.job.Started = time.Now().UnixMilli()
 			a.mu.Unlock()
 			a.check(img)
+			if img.Verified {
+				pruneCache(rel.Tag) // older downloads aren't needed once this one checks out
+				a.scanDownloads()
+			}
 		}()
 		return a.state(), nil
 	})

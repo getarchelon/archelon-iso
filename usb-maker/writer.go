@@ -60,11 +60,11 @@ func helperMain(args []string) int {
 	}
 
 	var d *Disk
-	var openW func() (*os.File, error)
+	var openW func() (blockDev, error)
 	var openR func() (*os.File, error)
 	if *testFile {
 		d = &Disk{ID: *device}
-		openW = func() (*os.File, error) { return os.OpenFile(*device, os.O_WRONLY|os.O_CREATE, 0o644) }
+		openW = func() (blockDev, error) { return os.OpenFile(*device, os.O_WRONLY|os.O_CREATE, 0o644) }
 		openR = func() (*os.File, error) { return os.Open(*device) }
 	} else {
 		// Check again here: this is the side with the rights to write anywhere.
@@ -75,7 +75,7 @@ func helperMain(args []string) int {
 		if d.Size < *size {
 			return fail(fmt.Errorf("the stick holds %s; the image needs %s", humanSize(d.Size), humanSize(*size)))
 		}
-		openW = func() (*os.File, error) { return openDiskWrite(d) }
+		openW = func() (blockDev, error) { return openDiskWrite(d) }
 		openR = func() (*os.File, error) { return openDiskRead(d) }
 		report(Progress{Phase: "preparing", Total: *size})
 		if err := prepareDisk(d); err != nil {
@@ -112,7 +112,14 @@ func helperMain(args []string) int {
 // partition tables) goes on last: until then the stick has no readable partitions, so
 // no OS mounts one halfway through (Windows would then refuse the rest of the writes),
 // and a stick pulled out early never looks bootable.
-func writeImage(parts []string, size int64, open func() (*os.File, error), progress func(int64)) (string, error) {
+// blockDev is what writeImage needs from the stick (an *os.File; a recorder in tests).
+type blockDev interface {
+	io.WriterAt
+	Sync() error
+	Close() error
+}
+
+func writeImage(parts []string, size int64, open func() (blockDev, error), progress func(int64)) (string, error) {
 	src, err := openImage(parts)
 	if err != nil {
 		return "", err

@@ -125,8 +125,44 @@ func findImages(dir string) []*Image {
 			out = append(out, img)
 		}
 	}
-	sort.Slice(out, func(i, j int) bool { return out[i].Name > out[j].Name }) // newest date first
+	sort.SliceStable(out, func(i, j int) bool { return newer(out[i].Name, out[j].Name) })
 	return out
+}
+
+// Image names: archy47-<version>-<package date>-x86_64.iso, or the older
+// archy47-<date>-x86_64.iso from before Archy47 had version numbers.
+var nameRe = regexp.MustCompile(`^archy47-(?:(\d+)\.(\d+)\.(\d+)-)?(\d{4})\.(\d{2})\.(\d{2})`)
+
+// imageKey orders images: version first (an unversioned image is older than any
+// versioned one), then the package date. Unrecognised names come last.
+func imageKey(name string) []int {
+	m := nameRe.FindStringSubmatch(name)
+	if m == nil {
+		return nil
+	}
+	key := make([]int, 0, 6)
+	for _, s := range m[1:] {
+		n, _ := strconv.Atoi(s) // "" (no version) is 0
+		key = append(key, n)
+	}
+	return key
+}
+
+// newer reports whether image a should be offered before image b.
+func newer(a, b string) bool {
+	ka, kb := imageKey(a), imageKey(b)
+	if ka == nil || kb == nil {
+		if (ka == nil) != (kb == nil) {
+			return ka != nil
+		}
+		return a > b
+	}
+	for i := range ka {
+		if ka[i] != kb[i] {
+			return ka[i] > kb[i]
+		}
+	}
+	return a > b
 }
 
 func lookupSum(sums, name string) string {
@@ -225,8 +261,17 @@ type Asset struct {
 
 var httpClient = &http.Client{Timeout: 0}
 
+// Where the newest release is described (a variable so tests can serve their own).
+var latestURL = "https://api.github.com/repos/" + repo + "/releases/latest"
+
+// How often a cut-off download is resumed before giving up, and the first wait.
+var (
+	fetchTries = 5
+	fetchWait  = 2 * time.Second
+)
+
 func latestRelease() (*Release, error) {
-	req, _ := http.NewRequest("GET", "https://api.github.com/repos/"+repo+"/releases/latest", nil)
+	req, _ := http.NewRequest("GET", latestURL, nil)
 	req.Header.Set("Accept", "application/vnd.github+json")
 	req.Header.Set("User-Agent", "archy47-usb-maker")
 	c := &http.Client{Timeout: 20 * time.Second}
@@ -295,7 +340,8 @@ func cacheDir() string {
 	return filepath.Join(d, "archy47-usb-maker")
 }
 
-// download fetches a release into the cache, resuming files cut off earlier.
+// download fetches a release into the cache, resuming files cut off earlier: on a
+// dropped connection it waits and carries on where it stopped, a few times over.
 func download(rel *Release, progress func(done int64)) (*Image, error) {
 	dir := filepath.Join(cacheDir(), rel.Tag)
 	if err := os.MkdirAll(dir, 0o755); err != nil {
@@ -304,7 +350,23 @@ func download(rel *Release, progress func(done int64)) (*Image, error) {
 	var before int64
 	for _, a := range rel.Assets {
 		dst := filepath.Join(dir, a.Name)
-		if err := fetch(a, dst, func(n int64) { progress(before + n) }); err != nil {
+		var err error
+		wait := fetchWait
+		for try := 1; try <= fetchTries; try++ {
+			// Progress counts the image only (its total), not the small SHA256SUMS.
+			report := func(n int64) { progress(before + n) }
+			if a.Name == "SHA256SUMS" {
+				report = func(int64) { progress(before) }
+			}
+			if err = fetch(a, dst, report); err == nil {
+				break
+			}
+			if try < fetchTries {
+				time.Sleep(wait)
+				wait *= 2
+			}
+		}
+		if err != nil {
 			return nil, fmt.Errorf("downloading %s: %w", a.Name, err)
 		}
 		if a.Name != "SHA256SUMS" {
@@ -317,6 +379,20 @@ func download(rel *Release, progress func(done int64)) (*Image, error) {
 	}
 	img.Source = "release"
 	return img, nil
+}
+
+// pruneCache removes every downloaded release but keep (the one just checked), so
+// weekly images don't pile up at 3 GB each.
+func pruneCache(keep string) {
+	entries, err := os.ReadDir(cacheDir())
+	if err != nil {
+		return
+	}
+	for _, e := range entries {
+		if e.IsDir() && e.Name() != keep {
+			_ = os.RemoveAll(filepath.Join(cacheDir(), e.Name()))
+		}
+	}
 }
 
 func fetch(a Asset, dst string, progress func(int64)) error {
