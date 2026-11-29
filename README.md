@@ -9,8 +9,11 @@ A bootable USB image that installs [Archy47](https://github.com/archylab/archy47
 **no internet connection and no downloads**. Every package Archy47 needs, for any GPU
 and any supported laptop, is on the stick, so the install runs at the speed of the disk.
 
-A GitHub Action builds it every Monday (and whenever it's started by hand), and
-publishes it on the [Releases](../../releases) page.
+Every [Archy47 release](https://github.com/archylab/archy47/releases) gets an image, built
+by a GitHub Action within half an hour of the release and published under the same
+version on the [Releases](../../releases) page (`v0.1.0`). Every Monday the newest release
+is rebuilt with that week's packages (`v0.1.0-2026.12.07`), so the stick never installs
+stale software. Images are named `archy47-<version>-<package date>-x86_64.iso`.
 
 ## Install
 
@@ -24,7 +27,7 @@ Or by hand:
 1. **Download** the newest release. The image is bigger than GitHub's 2 GiB file limit,
    so it comes in parts. Download every `.part` file and `SHA256SUMS`, then join them:
    - Linux or macOS: `cat archy47-*.iso.part* > archy47.iso`
-   - Windows (Command Prompt): `copy /b archy47-<date>-x86_64.iso.part0+archy47-<date>-x86_64.iso.part1 archy47.iso`
+   - Windows (Command Prompt): `copy /b archy47-<version>-<date>-x86_64.iso.part0+archy47-<version>-<date>-x86_64.iso.part1 archy47.iso`
 
    Check it on Linux with `sha256sum -c SHA256SUMS` (the joined file must keep the name
    listed there).
@@ -58,5 +61,5 @@ On Arch Linux as root, or anywhere with Docker:
 docker run --rm --privileged -v "$PWD:/build" -w /build archlinux:latest ./build.sh
 ```
 
-The image lands in `out/`. `ARCHY47_REF=<branch>` builds another Archy47 branch, and
+The image lands in `out/`. `ARCHY47_REF=<tag or branch>` builds another Archy47 version (`v0.1.0`, `main`), and
 `ARCHY47_REPO=/path` a local copy (mount it into the container).

@@ -1,21 +1,27 @@
 name: Build USB image
 
+# Every Archy47 release gets a USB image, published here under the same tag (v0.1.0):
+#   - every 30 minutes: is there an Archy47 release without an image yet? Build it.
+#   - Mondays: rebuild the newest release with fresh packages (v0.1.0-2026.12.07).
+#   - by hand: any Archy47 tag, branch or commit; a branch or commit is published as a
+#     pre-release, which the USB Maker (it takes the latest release) never offers.
+# Pushes here only run the checks.
 on:
-  # Pushes only run the checks; the image is built on demand, weekly, or when Archy47 changes.
   push:
   workflow_dispatch:
     inputs:
       archy47_ref:
-        description: Archy47 branch, tag or commit to put on the image
-        default: main
+        description: Archy47 tag, branch or commit to put on the image ("latest" = newest release)
+        default: latest
       release:
         description: Publish it as a release
         type: boolean
         default: true
-  # Weekly, so the packages on the image stay fresh.
   schedule:
-    - cron: "0 4 * * 1"
-  # Archy47's own CI can start a build: repository_dispatch with type "archy47-updated".
+    - cron: "*/30 * * * *"   # a new Archy47 release?
+    - cron: "0 4 * * 1"      # weekly refresh
+  # Archy47's own CI can start a build: repository_dispatch, type "archy47-updated",
+  # client_payload.ref = the tag.
   repository_dispatch:
     types: [archy47-updated]
 
@@ -23,7 +29,52 @@ permissions:
   contents: write
 
 jobs:
+  decide:
+    runs-on: ubuntu-latest
+    outputs:
+      build: ${{ steps.d.outputs.build }}
+      ref: ${{ steps.d.outputs.ref }}
+      tag: ${{ steps.d.outputs.tag }}
+      kind: ${{ steps.d.outputs.kind }}
+      publish: ${{ steps.d.outputs.publish }}
+    steps:
+      - id: d
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT: ${{ github.event_name }}
+          SCHEDULE: ${{ github.event.schedule }}
+          INPUT_REF: ${{ inputs.archy47_ref || github.event.client_payload.ref }}
+          INPUT_RELEASE: ${{ github.event_name != 'workflow_dispatch' || inputs.release }}
+        run: |
+          set -euo pipefail
+          out() { echo "$1=$2" >> "$GITHUB_OUTPUT"; echo "$1=$2"; }
+          has_release() { gh release view "$1" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1; }
+          newest=$(gh api repos/archylab/archy47/releases/latest --jq .tag_name 2>/dev/null || true)
+          echo "newest Archy47 release: ${newest:-none}"
+          today=$(date -u +%Y.%m.%d)
+          case $EVENT in
+            push) out build false; exit 0 ;;
+            schedule)
+              ref=${newest:-}
+              [ -n "$ref" ] || { echo "no Archy47 release yet"; out build false; exit 0; }
+              if [ "$SCHEDULE" = "*/30 * * * *" ] && has_release "$ref"; then
+                echo "$ref already has an image"; out build false; exit 0
+              fi ;;
+            *) ref=${INPUT_REF:-latest}
+               [ "$ref" = latest ] && ref=${newest:-main} ;;
+          esac
+          if [[ $ref =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            # A release: its own tag first, then dated refreshes.
+            if has_release "$ref"; then kind=refresh tag=$ref-$today; else kind=release tag=$ref; fi
+          else
+            kind=prerelease tag=$(printf '%s' "$ref" | tr -c 'A-Za-z0-9._-' '-')-$today
+          fi
+          has_release "$tag" && tag=$tag-$GITHUB_RUN_NUMBER
+          out build true; out ref "$ref"; out tag "$tag"; out kind "$kind"; out publish "$INPUT_RELEASE"
+
   lint:
+    needs: decide
+    if: github.event_name == 'push' || needs.decide.outputs.build == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -50,33 +101,56 @@ jobs:
           done
 
   build:
-    needs: lint
-    if: github.event_name != 'push'
+    needs: [decide, lint]
+    if: needs.decide.outputs.build == 'true'
     runs-on: ubuntu-latest
     # One image build at a time; a lint run never waits for it.
     concurrency:
       group: usb-image
       cancel-in-progress: false
-    timeout-minutes: 120
+    timeout-minutes: 150
     env:
-      ARCHY47_REF: ${{ inputs.archy47_ref || github.event.client_payload.ref || 'main' }}
+      ARCHY47_REF: ${{ needs.decide.outputs.ref }}
+      TAG: ${{ needs.decide.outputs.tag }}
+      KIND: ${{ needs.decide.outputs.kind }}
+      PUBLISH: ${{ needs.decide.outputs.publish }}
+      GH_TOKEN: ${{ github.token }}
     steps:
+      - name: Still needed?
+        run: |
+          # Another run may have published this release while this one waited its turn.
+          if [ "$KIND" = release ] && gh release view "$TAG" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "$TAG was published meanwhile; nothing to do"; echo GO=false >> "$GITHUB_ENV"
+          else
+            echo "building $KIND $TAG from Archy47 $ARCHY47_REF"; echo GO=true >> "$GITHUB_ENV"
+          fi
+
       - name: Free disk space
+        if: env.GO == 'true'
         run: |
           sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
           df -h /
 
       - uses: actions/checkout@v4
+        if: env.GO == 'true'
 
       - name: Build the image
+        if: env.GO == 'true'
         run: |
           docker run --rm --privileged -v "$PWD:/build" -w /build \
             -e ARCHY47_REF archlinux:latest ./build.sh
 
       - name: Check the files
+        if: env.GO == 'true'
         run: |
           cd out
           ls -la
+          cat build-info.env
+          # A release tag must hold that version (v0.1.0 -> VERSION 0.1.0).
+          . ./build-info.env
+          if [ "$KIND" != prerelease ] && [ "${ARCHY47_REF#v}" != "$version" ]; then
+            echo "Archy47 $ARCHY47_REF says VERSION $version"; exit 1
+          fi
           for f in archy47-*; do
             size=$(stat -c %s "$f")
             [ "$size" -lt 2147483648 ] || { echo "$f is 2 GiB or more; GitHub won't take it"; exit 1; }
@@ -91,6 +165,7 @@ jobs:
           fi
 
       - name: Test it in a virtual machine
+        if: env.GO == 'true'
         run: |
           # The image's work files and package cache aren't needed any more.
           sudo rm -rf work cache
@@ -101,7 +176,7 @@ jobs:
           MINUTES=20 ./test-vm.sh "$image"
 
       - name: Keep the test screenshots
-        if: always()
+        if: always() && env.GO == 'true'
         uses: actions/upload-artifact@v4
         with:
           name: vm-test
@@ -112,19 +187,24 @@ jobs:
           retention-days: 14
 
       - uses: actions/setup-go@v5
-        if: github.event_name != 'workflow_dispatch' || inputs.release
+        if: env.GO == 'true' && env.PUBLISH == 'true'
         with:
           go-version: "1.23"
 
       - name: Publish the release
-        if: github.event_name != 'workflow_dispatch' || inputs.release
-        env:
-          GH_TOKEN: ${{ github.token }}
+        if: env.GO == 'true' && env.PUBLISH == 'true'
         run: |
           cd out
-          tag=$(ls archy47-* | head -1 | sed -E 's/^archy47-([0-9.]+)-x86_64.*/\1/')
-          if gh release view "$tag" >/dev/null 2>&1; then tag="$tag-$GITHUB_RUN_NUMBER"; fi
+          . ./build-info.env
           iso=$(ls archy47-*.iso* | head -1 | sed -E 's/\.part[0-9]+$//')
+          case $KIND in
+            release)    title="Archy47 $version"
+                        what="The USB image for [Archy47 $version](https://github.com/archylab/archy47/releases/tag/$ARCHY47_REF)." ;;
+            refresh)    title="Archy47 $version (packages of $stamp)"
+                        what="[Archy47 $version](https://github.com/archylab/archy47/releases/tag/$ARCHY47_REF) with every package as of $stamp." ;;
+            prerelease) title="Archy47 $ARCHY47_REF build ($stamp)"
+                        what="A test build of Archy47 \`$ARCHY47_REF\` ($commit), not a release." ;;
+          esac
           if ls *.part* >/dev/null 2>&1; then
             get="Download every \`$iso.part\` file and \`SHA256SUMS\`, then join them:
 
@@ -138,7 +218,7 @@ jobs:
           cat > notes.md <<NOTES
           <p align="center"><img src="https://raw.githubusercontent.com/$GITHUB_REPOSITORY/main/docs/logo.svg" width="72" alt="Archy47 logo"></p>
 
-          Archy47 USB image, built from Archy47 \`$ARCHY47_REF\` ($(date -u +%Y-%m-%d)).
+          $what Archy47 commit \`$commit\`, packages of $stamp.
 
           **Easiest: Archy47 USB Maker.** Download the \`archy47-usb-maker\` file for your
           computer (Windows, macOS or Linux) and run it. It downloads this image, checks it,
@@ -152,5 +232,8 @@ jobs:
           (UEFI). The installer needs no internet. See the README for the steps.
           NOTES
           sed -i 's/^          //' notes.md
-          VERSION="$tag" ../usb-maker/build.sh
-          gh release create "$tag" archy47-* SHA256SUMS ../usb-maker/dist/* --title "Archy47 $tag" --notes-file notes.md
+          VERSION="$TAG" ../usb-maker/build.sh
+          flags=(--latest)
+          [ "$KIND" = prerelease ] && flags=(--prerelease --latest=false)
+          gh release create "$TAG" archy47-* SHA256SUMS ../usb-maker/dist/* --title "$title" \
+            --notes-file notes.md "${flags[@]}"

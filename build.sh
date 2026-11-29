@@ -4,8 +4,10 @@
 #
 #   docker run --rm --privileged -v "$PWD:/build" -w /build archlinux:latest ./build.sh
 #
-# Output in out/: archy47-<version>.iso, split into parts below 2 GiB when it is bigger
-# (GitHub release files must be smaller than that), and SHA256SUMS.
+# Output in out/: archy47-<version>-<date>-x86_64.iso (the Archy47 release, and the day
+# its packages were taken), split into parts below 2 GiB when it is bigger (GitHub
+# release files must be smaller than that), SHA256SUMS, and build-info.env for the
+# GitHub Action (version, date, commit).
 #
 # What goes on the image:
 #   * a small live system (no desktop) that starts the Archy47 installer
@@ -37,6 +39,7 @@ sed -i -E 's/^#?ParallelDownloads.*/ParallelDownloads = 10/' /etc/pacman.conf
 # A container has no CPU-specific microcode or kernel; nothing here needs a reboot.
 pacman -Syu --noconfirm --needed archiso git base-devel python
 rm -rf "$work" && mkdir -p "$work" "$out"
+rm -f "$out"/archy47-* "$out"/SHA256SUMS "$out"/build-info.env   # an earlier build's files
 
 git config --global --add safe.directory "*"
 say "Archy47 source ($ARCHY47_REF)"
@@ -45,7 +48,8 @@ git clone -q "$ARCHY47_REPO" "$src"
 git -C "$src" -c advice.detachedHead=false checkout -q "$ARCHY47_REF"
 version=$(cat "$src/VERSION" 2>/dev/null || echo dev)
 stamp=$(date -u +%Y.%m.%d)
-echo "Archy47 $version, image $stamp, $(git -C "$src" rev-parse --short HEAD)"
+commit=$(git -C "$src" rev-parse --short HEAD)
+echo "Archy47 $version, image $stamp, $commit"
 
 say "Package list"
 lists=(base desktop gpu-intel gpu-amd gpu-nvidia gpu-nouveau gpu-generic apps)
@@ -134,7 +138,7 @@ mkdir -p "$src/prebuilt"
 eval "$(grep -E '^LINUWU_(REPO|COMMIT)=' "$src/hardware/predator-triton-500se/install.sh")"
 git clone -q "$LINUWU_REPO" "$src/prebuilt/linuwu-sense"
 git -C "$src/prebuilt/linuwu-sense" -c advice.detachedHead=false checkout -q "$LINUWU_COMMIT"
-printf 'Archy47 USB image %s\n' "$stamp" > "$src/prebuilt/from-usb"
+printf 'Archy47 USB image %s (%s)\n' "$version" "$stamp" > "$src/prebuilt/from-usb"
 mkdir -p "$work/airootfs/opt/archy47"
 # As a tar archive: the image build drops file modes, and Archy47's scripts need theirs.
 # No git history (half the size); get.sh turns the copy into a clone on the first update.
@@ -183,18 +187,19 @@ cp "$src"/branding/logo/logo{.svg,-256.png,.ansi} "$profile/airootfs/usr/share/a
 cp "$here/profiledef.sh" "$profile/profiledef.sh"
 cp -a "$here/airootfs/." "$profile/airootfs/"
 cp -a "$work/airootfs/." "$profile/airootfs/"
-sed -i -e "s/@STAMP@/$stamp/" -e "s/@LABEL@/$(date -u +%Y%m%d)/" "$profile/profiledef.sh"
+sed -i -e "s/@STAMP@/$version-$stamp/" -e "s/@LABEL@/$(date -u +%Y%m%d)/" "$profile/profiledef.sh"
 
 say "Building the image"
 rm -rf "$work/mkarchiso"
 mkarchiso -v -r -w "$work/mkarchiso" -o "$out" "$profile"
-iso=$out/archy47-$stamp-x86_64.iso
+iso=$out/archy47-$version-$stamp-x86_64.iso
 size=$(stat -c %s "$iso")
 echo "$(basename "$iso"): $((size / 1024 / 1024)) MiB"
 
 say "Release files"
 cd "$out"
 sha256sum "$(basename "$iso")" > SHA256SUMS
+printf 'version=%s\nstamp=%s\ncommit=%s\n' "$version" "$stamp" "$commit" > build-info.env
 if ((size >= 2 * 1024 ** 3 - 1024 ** 2)); then
   split -b "$part_size" -d -a 1 "$(basename "$iso")" "$(basename "$iso").part"
   sha256sum "$(basename "$iso")".part* >> SHA256SUMS
