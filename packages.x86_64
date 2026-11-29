@@ -1,0 +1,18 @@
+# The live system: just enough to partition a disk and install from the image's repo.
+base
+linux
+mkinitcpio
+mkinitcpio-archiso
+archlinux-keyring
+arch-install-scripts
+gptfdisk
+dosfstools
+e2fsprogs
+parted
+zsh
+sudo
+nano
+less
+terminus-font
+git
+python

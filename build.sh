@@ -1,0 +1,200 @@
+#!/bin/bash
+# Build the Archy47 USB image. Runs as root on Arch Linux, or in a privileged
+# archlinux container (that is how the GitHub Action runs it):
+#
+#   docker run --rm --privileged -v "$PWD:/build" -w /build archlinux:latest ./build.sh
+#
+# Output in out/: archy47-<version>.iso, split into parts below 2 GiB when it is bigger
+# (GitHub release files must be smaller than that), and SHA256SUMS.
+#
+# What goes on the image:
+#   * a small live system (no desktop) that starts the Archy47 installer
+#   * every package Archy47 installs, for any GPU and any supported laptop, as a local
+#     pacman repo, so installing needs no internet
+#   * Google Chrome, built here from the AUR package (Google's own download, checked)
+#   * Archy47 itself, with its shell and the Predator fan driver source prepared
+# Package lists are split into words on purpose (SC2046); sh -c gets its arguments
+# as $1/$2 (SC2016); the counts only list pacman's own file names (SC2012).
+# shellcheck disable=SC2046,SC2016,SC2012
+set -Eeuo pipefail
+
+ARCHY47_REPO=${ARCHY47_REPO:-https://github.com/krnblds/archy47.git}
+ARCHY47_REF=${ARCHY47_REF:-main}
+here=$(cd "$(dirname "$0")" && pwd)
+work=${WORK:-$here/work}
+cache=${CACHE:-$here/cache}   # downloaded packages, kept between builds
+out=${OUT:-$here/out}
+part_size=${PART_SIZE:-1900M}
+
+say() { printf '\n\e[1;31m==>\e[0m \e[1m%s\e[0m\n' "$*"; }
+[[ $EUID -eq 0 ]] || { echo "run as root (or in a privileged container)" >&2; exit 1; }
+
+say "Build tools"
+if ! grep -q '^\[multilib\]' /etc/pacman.conf; then
+  printf '\n[multilib]\nInclude = /etc/pacman.d/mirrorlist\n' >> /etc/pacman.conf
+fi
+sed -i -E 's/^#?ParallelDownloads.*/ParallelDownloads = 10/' /etc/pacman.conf
+# A container has no CPU-specific microcode or kernel; nothing here needs a reboot.
+pacman -Syu --noconfirm --needed archiso git base-devel python
+rm -rf "$work" && mkdir -p "$work" "$out"
+
+git config --global --add safe.directory "*"
+say "Archy47 source ($ARCHY47_REF)"
+src=$work/archy47
+git clone -q "$ARCHY47_REPO" "$src"
+git -C "$src" -c advice.detachedHead=false checkout -q "$ARCHY47_REF"
+version=$(cat "$src/VERSION" 2>/dev/null || echo dev)
+stamp=$(date -u +%Y.%m.%d)
+echo "Archy47 $version, image $stamp, $(git -C "$src" rev-parse --short HEAD)"
+
+say "Package list"
+lists=(base desktop gpu-intel gpu-amd gpu-nvidia gpu-nouveau gpu-generic apps)
+read_list() { sed -e 's/#.*//' -e 's/[[:space:]]\+$//' -e '/^$/d' "$1"; }
+{
+  for l in "${lists[@]}"; do read_list "$src/packages/$l.txt"; done
+  for f in "$src"/hardware/*/packages.txt; do [[ -f $f ]] && read_list "$f"; done
+  # Packages the installer adds for detected hardware (steps/40-hardware.sh echoes them).
+  grep -oE '\becho [a-z0-9][a-z0-9.+-]+' "$src/steps/40-hardware.sh" | awk '{print $2}'
+  # The base system the USB installer sets up, and both CPU microcode packages.
+  read_list "$here/packages-base.txt"
+} | grep -v '^lib32-' | sort -u > "$work/wanted.txt"
+# Only names the repos have (a renamed package shouldn't stop the build).
+pacman -Slq | sort -u > "$work/available.txt"
+comm -23 "$work/wanted.txt" "$work/available.txt" | sed 's/^/  not in the repos, skipped: /'
+comm -12 "$work/wanted.txt" "$work/available.txt" > "$work/packages.txt"
+echo "$(wc -l < "$work/packages.txt") packages asked for"
+
+say "Downloading packages and dependencies"
+repo=$work/airootfs/opt/archy47/repo
+mkdir -p "$repo" "$work/db" "$cache"
+# An empty package database makes pacman fetch every dependency, not just what this
+# container lacks. Where a dependency has several providers pacman picks the default.
+pacman -Sy --dbpath "$work/db" --noconfirm >/dev/null
+# shellcheck disable=SC2046
+pacman -Sw --dbpath "$work/db" --cachedir "$cache" --noconfirm $(cat "$work/packages.txt")
+pacman -Sp --dbpath "$work/db" --print-format '%r %f' $(cat "$work/packages.txt") > "$work/files.txt"
+# Each GPU on its own too, in case a choice of provider differs from the full set.
+for g in gpu-intel gpu-amd gpu-nvidia gpu-nouveau gpu-generic; do
+  # shellcheck disable=SC2046
+  pacman -Sw --dbpath "$work/db" --cachedir "$cache" --noconfirm \
+    $(read_list "$here/packages-base.txt") $(read_list "$src/packages/base.txt") \
+    $(read_list "$src/packages/desktop.txt") $(read_list "$src/packages/$g.txt" | grep -v '^lib32-') >/dev/null
+  pacman -Sp --dbpath "$work/db" --print-format '%r %f' \
+    $(read_list "$here/packages-base.txt") $(read_list "$src/packages/base.txt") \
+    $(read_list "$src/packages/desktop.txt") $(read_list "$src/packages/$g.txt" | grep -v '^lib32-') >> "$work/files.txt"
+done
+
+say "Google Chrome"
+local_repo=$work/airootfs/opt/archy47/local
+mkdir -p "$local_repo"
+id builder >/dev/null 2>&1 || useradd -m builder
+rm -rf /home/builder/google-chrome
+sudo -u builder git clone -q --depth 1 https://aur.archlinux.org/google-chrome.git /home/builder/google-chrome
+# Same check as the Archy47 installer: only Google's downloads, with a real checksum.
+log() { echo "  $*"; }
+# shellcheck source=/dev/null
+source <(sed -n '/^chrome_pkgbuild_ok()/,/^}/p' "$src/steps/22-chrome.sh")
+chrome_pkgbuild_ok /home/builder/google-chrome
+sudo -u builder bash -c 'cd ~/google-chrome && makepkg --printsrcinfo' \
+  | awk '$1 ~ /^(make|check)?depends(_x86_64)?$/ {print $3}' | xargs -r pacman -S --noconfirm --needed --asdeps
+sudo -u builder bash -c 'cd ~/google-chrome && makepkg --noconfirm'
+cp /home/builder/google-chrome/*.pkg.tar.zst "$local_repo/"
+# Chrome's own dependencies, so it installs offline too.
+chrome_deps=$(sudo -u builder bash -c 'cd ~/google-chrome && makepkg --printsrcinfo' | awk '$1 ~ /^depends(_x86_64)?$/ {print $3}' | sed 's/[<>=].*//')
+# shellcheck disable=SC2086
+pacman -Sw --dbpath "$work/db" --cachedir "$cache" --noconfirm $chrome_deps >/dev/null
+# shellcheck disable=SC2086
+pacman -Sp --dbpath "$work/db" --print-format '%r %f' $chrome_deps >> "$work/files.txt"
+# The repo: exactly the files this build resolved (the cache may hold older versions).
+# pacman 6 keeps signatures in its database and doesn't download .sig files, so fetch
+# them from the mirror; repo-add then puts them in this repo's database, and the
+# installer checks every package against the Arch keyring.
+mirror=${MIRROR:-https://geo.mirror.pkgbuild.com}
+sort -u "$work/files.txt" | while read -r r f; do
+  [[ -s $cache/$f.sig ]] || echo "$mirror/$r/os/x86_64/$f.sig $cache/$f.sig"
+done | xargs -r -P 16 -n 2 sh -c 'curl -fsSL --retry 3 -o "$2" "$1"' _
+sort -u "$work/files.txt" | while read -r _ f; do
+  ln -f "$cache/$f" "$repo/$f" 2>/dev/null || cp "$cache/$f" "$repo/$f"
+  [[ -s $cache/$f.sig ]] || { echo "no signature for $f" >&2; exit 1; }
+  cp "$cache/$f.sig" "$repo/$f.sig"
+done
+echo "$(ls "$repo"/*.pkg.tar.zst | wc -l) packages, $(du -sh "$repo" | cut -f1)"
+repo-add -q "$repo/archy47.db.tar.gz" "$repo"/*.pkg.tar.zst
+repo-add -q "$local_repo/archy47-local.db.tar.gz" "$local_repo"/*.pkg.tar.zst
+ls "$local_repo"/*.pkg.tar.zst
+
+say "Archy47 Shell and drivers, prepared ahead"
+mkdir -p "$src/prebuilt"
+"$src/shell/build.sh" "$src/prebuilt/shell"
+# The installed system uses this shell while its build inputs still match (steps/30-system.sh).
+cat "$src"/VERSION "$src"/shell/build.sh "$src"/shell/rebrand.py | sha256sum | cut -d' ' -f1 > "$src/prebuilt/shell.key"
+eval "$(grep -E '^LINUWU_(REPO|COMMIT)=' "$src/hardware/predator-triton-500se/install.sh")"
+git clone -q "$LINUWU_REPO" "$src/prebuilt/linuwu-sense"
+git -C "$src/prebuilt/linuwu-sense" -c advice.detachedHead=false checkout -q "$LINUWU_COMMIT"
+printf 'Archy47 USB image %s\n' "$stamp" > "$src/prebuilt/from-usb"
+mkdir -p "$work/airootfs/opt/archy47"
+# As a tar archive: the image build drops file modes, and Archy47's scripts need theirs.
+# No git history (half the size); get.sh turns the copy into a clone on the first update.
+tar -C "$work" --exclude=./archy47/.git -cf "$work/airootfs/opt/archy47/archy47.tar" ./archy47
+cp "$here/packages-base.txt" "$work/airootfs/opt/archy47/packages-base.txt"
+
+say "Live system"
+profile=$work/profile
+cp -a /usr/share/archiso/configs/releng "$profile"
+# Keep pacman's keyring setup, autologin and the clock; drop what a one-purpose
+# installer doesn't run (ssh, cloud-init, screen readers, VM agents, mirror picking).
+s=$profile/airootfs/etc/systemd/system
+rm -rf "$s/cloud-init.target.wants" "$s/network-online.target.wants" "$s/sound.target.wants" \
+  "$s/sockets.target.wants" "$s"/livecd-*.service "$s/choose-mirror.service" \
+  "$s/dbus-org.freedesktop.ModemManager1.service" "$s/systemd-networkd-wait-online.service.d"
+find "$s/multi-user.target.wants" -mindepth 1 ! -name pacman-init.service ! -name systemd-networkd.service \
+  ! -name systemd-resolved.service -delete
+rm -f "$profile"/airootfs/usr/local/bin/{Installation_guide,choose-mirror,livecd-sound}
+rm -rf "$profile/airootfs/usr/local/share/livecd-sound" "$profile/airootfs/etc/ssh" "$profile/airootfs/etc/motd"
+rm -f "$profile"/efiboot/loader/entries/0[23]-*.conf
+sed -i 's/^title.*/title    Install Archy47/' "$profile/efiboot/loader/entries/01-archiso-linux.conf"
+cp "$here/packages.x86_64" "$profile/packages.x86_64"
+# Archy47 artwork: its boot splash while the stick starts, and its name in the live system.
+th=$profile/airootfs/usr/share/plymouth/themes/archy47
+mkdir -p "$th" "$profile/airootfs/etc/plymouth"
+cp "$src"/branding/plymouth/archy47/* "$th/"
+printf '[Daemon]\nTheme=archy47\nShowDelay=0\n' > "$profile/airootfs/etc/plymouth/plymouthd.conf"
+echo plymouth >> "$profile/packages.x86_64"
+hooks=$profile/airootfs/etc/mkinitcpio.conf.d/archiso.conf
+sed -i -E '/^HOOKS=/ s/\bmodconf\b/modconf kms plymouth/' "$hooks"
+# Network boot (PXE) isn't offered, and its tools aren't on the live system.
+sed -i -E '/^HOOKS=/ s/ archiso_pxe_[a-z]+//g; /^HOOKS=/ s/ memdisk//' "$hooks"
+grep -q '^HOOKS=.*plymouth' "$hooks" || { echo "couldn't add the splash to $hooks" >&2; exit 1; }
+for e in "$profile"/efiboot/loader/entries/*.conf; do
+  sed -i -E '/^options/ s/$/ quiet splash loglevel=3 vt.global_cursor_default=0/' "$e"
+done
+mkdir -p "$profile/airootfs/usr/share/archy47" "$profile/airootfs/etc/pacman.d/hooks"
+sed -e "s|@VERSION@|$version|" -e "s|@URL@|https://github.com/krnblds/archy47|g" \
+  "$src/branding/os-release.in" > "$profile/airootfs/usr/share/archy47/os-release"
+# /etc/os-release belongs to the filesystem package, so point it at Archy47's at boot.
+mkdir -p "$profile/airootfs/etc/tmpfiles.d"
+# Relative, so it also resolves inside the image while it is being built.
+echo 'L+ /etc/os-release - - - - ../usr/share/archy47/os-release' > "$profile/airootfs/etc/tmpfiles.d/archy47.conf"
+echo archy47-installer > "$profile/airootfs/etc/hostname"
+cp "$src"/branding/logo/logo{.svg,-256.png,.ansi} "$profile/airootfs/usr/share/archy47/"
+cp "$here/profiledef.sh" "$profile/profiledef.sh"
+cp -a "$here/airootfs/." "$profile/airootfs/"
+cp -a "$work/airootfs/." "$profile/airootfs/"
+sed -i -e "s/@STAMP@/$stamp/" -e "s/@LABEL@/$(date -u +%Y%m%d)/" "$profile/profiledef.sh"
+
+say "Building the image"
+rm -rf "$work/mkarchiso"
+mkarchiso -v -r -w "$work/mkarchiso" -o "$out" "$profile"
+iso=$out/archy47-$stamp-x86_64.iso
+size=$(stat -c %s "$iso")
+echo "$(basename "$iso"): $((size / 1024 / 1024)) MiB"
+
+say "Release files"
+cd "$out"
+sha256sum "$(basename "$iso")" > SHA256SUMS
+if ((size >= 2 * 1024 ** 3 - 1024 ** 2)); then
+  split -b "$part_size" -d -a 1 "$(basename "$iso")" "$(basename "$iso").part"
+  sha256sum "$(basename "$iso")".part* >> SHA256SUMS
+  rm "$(basename "$iso")"
+fi
+ls -la

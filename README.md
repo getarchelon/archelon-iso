@@ -1,0 +1,55 @@
+<p align="center"><img src="docs/logo.svg" width="96" alt="Archy47 logo"></p>
+
+<h1 align="center">Archy47 USB image</h1>
+<p align="center"><b>Install the agentic Arch Linux from a USB stick. No internet needed.</b></p>
+
+<p align="center"><img src="https://raw.githubusercontent.com/krnblds/archy47/main/docs/screenshots/desktop.png" alt="The Archy47 desktop: a floating glass bar, and clock, weather, calendar and agent-limit widgets over a crimson silk wallpaper" width="860"></p>
+
+A bootable USB image that installs [Archy47](https://github.com/krnblds/archy47) with
+**no internet connection and no downloads**. Every package Archy47 needs, for any GPU
+and any supported laptop, is on the stick, so the install runs at the speed of the disk.
+
+A GitHub Action builds it every Monday (and whenever it's started by hand), and
+publishes it on the [Releases](../../releases) page.
+
+## Install
+
+1. **Download** the newest release. The image is bigger than GitHub's 2 GiB file limit,
+   so it comes in parts. Download every `.part` file and `SHA256SUMS`, then join them:
+   - Linux or macOS: `cat archy47-*.iso.part* > archy47.iso`
+   - Windows (Command Prompt): `copy /b archy47-<date>-x86_64.iso.part0+archy47-<date>-x86_64.iso.part1 archy47.iso`
+
+   Check it on Linux with `sha256sum -c SHA256SUMS` (the joined file must keep the name
+   listed there).
+2. **Write it to a USB stick** of 8 GB or more: Fedora Media Writer, balenaEtcher,
+   Ventoy, or `sudo dd if=archy47.iso of=/dev/sdX bs=4M status=progress oflag=sync`.
+3. **Start the computer from the stick.** Archy47 needs UEFI. Turn off Secure Boot in the
+   firmware settings if the computer has an NVIDIA GPU.
+4. **Answer five questions:** disk, keyboard, time zone, user name and password. Then type
+   the disk's name to confirm. Everything on that disk is erased.
+5. **Restart and log in.** Archy47 finishes setting up on the first login: your desktop,
+   theme and apps. If you're online it also offers the extras (development, gaming,
+   office…) and installs the AI tools; offline it finishes without them, and running
+   `~/.local/share/archy47/install.sh` later adds them.
+
+## What's on the image
+
+| Part | What |
+|---|---|
+| Live system | A small Arch Linux system (no desktop) that starts the installer on screen 1. Alt+F2 gives a root shell. |
+| Package repo | `/opt/archy47/repo`: every package Archy47 installs, with dependencies, as signed Arch packages. |
+| Google Chrome | Built in the Action from the AUR package (Google's own download, source and checksum checked). |
+| Archy47 | Its source, the shell built ahead of time, and the Predator fan driver source. |
+
+Steam and the 32-bit libraries aren't on the image: the gaming extra downloads them.
+
+## Build it yourself
+
+On Arch Linux as root, or anywhere with Docker:
+
+```sh
+docker run --rm --privileged -v "$PWD:/build" -w /build archlinux:latest ./build.sh
+```
+
+The image lands in `out/`. `ARCHY47_REF=<branch>` builds another Archy47 branch, and
+`ARCHY47_REPO=/path` a local copy (mount it into the container).

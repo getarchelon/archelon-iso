@@ -1,0 +1,16 @@
+# The base system the USB installer puts on the disk (Archy47's own lists come on top).
+base
+linux
+linux-firmware
+intel-ucode
+amd-ucode
+sudo
+git
+curl
+rsync
+python
+networkmanager
+nano
+man-db
+bash-completion
+efibootmgr
