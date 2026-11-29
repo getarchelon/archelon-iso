@@ -14,6 +14,13 @@ publishes it on the [Releases](../../releases) page.
 
 ## Install
 
+**Easiest: [Archy47 USB Maker](usb-maker/README.md)**, for Windows, macOS and Linux.
+Download the `archy47-usb-maker` file for your computer from the newest release and run
+it. It downloads the image, checks it, writes it to your USB stick and checks the stick,
+which covers steps 1 and 2 below. Then carry on from step 3.
+
+Or by hand:
+
 1. **Download** the newest release. The image is bigger than GitHub's 2 GiB file limit,
    so it comes in parts. Download every `.part` file and `SHA256SUMS`, then join them:
    - Linux or macOS: `cat archy47-*.iso.part* > archy47.iso`

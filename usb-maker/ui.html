@@ -1,0 +1,308 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Archy47 USB Maker</title>
+<style>
+  :root {
+    --bg: #0c0c0e; --card: #151518; --line: #26262b; --text: #ececef; --muted: #9a9aa3;
+    --accent: #e0444f; --accent-soft: rgba(224, 68, 79, .14); --ok: #4fbf7f; --warn: #e5a442;
+    --radius: 14px;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; min-height: 100vh; background: var(--bg); color: var(--text);
+    font: 15px/1.5 system-ui, -apple-system, "Segoe UI", Inter, sans-serif;
+    display: flex; justify-content: center; padding: 48px 20px;
+  }
+  main { width: 100%; max-width: 640px; }
+  header { display: flex; align-items: baseline; justify-content: space-between; margin-bottom: 28px; }
+  h1 { font-size: 26px; margin: 0; letter-spacing: -.01em; }
+  h1 span { color: var(--accent); }
+  .sub { color: var(--muted); margin: 4px 0 0; }
+  .ver { color: var(--muted); font-size: 12px; }
+  section {
+    background: var(--card); border: 1px solid var(--line); border-radius: var(--radius);
+    padding: 20px 22px; margin-bottom: 14px; transition: opacity .2s;
+  }
+  section.locked { opacity: .45; pointer-events: none; }
+  h2 { display: flex; align-items: center; gap: 10px; font-size: 16px; margin: 0 0 12px; }
+  .num {
+    width: 24px; height: 24px; border-radius: 50%; display: inline-grid; place-items: center;
+    background: var(--accent-soft); color: var(--accent); font-size: 13px; font-weight: 600;
+  }
+  .num.done { background: rgba(79, 191, 127, .15); color: var(--ok); }
+  p { margin: 0 0 10px; }
+  .muted { color: var(--muted); }
+  .small { font-size: 13px; }
+  button {
+    font: inherit; font-weight: 600; border: 0; border-radius: 10px; padding: 10px 16px; cursor: pointer;
+    background: var(--accent); color: #fff; transition: filter .15s, transform .05s;
+  }
+  button:hover { filter: brightness(1.1); }
+  button:active { transform: translateY(1px); }
+  button:disabled { opacity: .45; cursor: default; filter: none; transform: none; }
+  button.ghost { background: transparent; color: var(--text); border: 1px solid var(--line); font-weight: 500; }
+  .row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+  input[type=text] {
+    flex: 1; min-width: 200px; font: inherit; color: var(--text); background: #0f0f12;
+    border: 1px solid var(--line); border-radius: 10px; padding: 9px 12px;
+  }
+  input[type=text]:focus { outline: 2px solid var(--accent-soft); border-color: var(--accent); }
+  .choice {
+    display: flex; align-items: center; gap: 12px; width: 100%; text-align: left; padding: 12px 14px;
+    border: 1px solid var(--line); border-radius: 10px; margin-bottom: 8px; background: #0f0f12;
+    color: var(--text); font-weight: 500; cursor: pointer;
+  }
+  .choice:hover { border-color: #3a3a42; filter: none; }
+  .choice.sel { border-color: var(--accent); background: var(--accent-soft); }
+  .choice .meta { margin-left: auto; color: var(--muted); font-size: 13px; font-weight: 400; }
+  .or { color: var(--muted); font-size: 13px; margin: 14px 0 8px; }
+  .status { display: flex; gap: 8px; align-items: center; margin: 4px 0 0; }
+  .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--ok); flex: none; }
+  .dot.warn { background: var(--warn); }
+  .err {
+    color: #ff9aa0; background: rgba(224, 68, 79, .1); border: 1px solid rgba(224, 68, 79, .35);
+    border-radius: 10px; padding: 10px 12px; margin: 10px 0 0;
+  }
+  .bar { height: 10px; border-radius: 6px; background: #0f0f12; border: 1px solid var(--line); overflow: hidden; margin: 12px 0 6px; }
+  .bar > div { height: 100%; width: 0; background: var(--accent); border-radius: 6px; transition: width .25s ease-out; }
+  .bar.ok > div { background: var(--ok); }
+  .bar.busy > div { width: 30% !important; animation: slide 1.2s ease-in-out infinite; }
+  @keyframes slide { from { margin-left: -30%; } to { margin-left: 100%; } }
+  label.confirm { display: flex; gap: 10px; align-items: flex-start; margin: 12px 0 14px; cursor: pointer; }
+  label.confirm input { margin-top: 4px; accent-color: var(--accent); }
+  .done-box { text-align: center; padding: 8px 0 4px; }
+  .done-box .big { font-size: 20px; font-weight: 600; color: var(--ok); margin-bottom: 6px; }
+  ol.next { text-align: left; color: var(--muted); padding-left: 20px; margin: 10px 0 0; }
+  footer { display: flex; justify-content: space-between; color: var(--muted); font-size: 12px; margin-top: 18px; }
+  footer a { color: var(--muted); }
+  .hidden { display: none !important; }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <div>
+      <h1>Archy47 <span>USB Maker</span></h1>
+      <p class="sub">Puts the Archy47 installer on a USB stick. Then start any PC from it.</p>
+    </div>
+    <span class="ver" id="ver"></span>
+  </header>
+
+  <section id="s1">
+    <h2><span class="num" id="n1">1</span> The image</h2>
+    <div id="imgChosen" class="hidden">
+      <div class="status"><span class="dot" id="imgDot"></span><b id="imgName"></b></div>
+      <p class="muted small" id="imgNote" style="margin:4px 0 10px 16px"></p>
+      <button class="ghost" id="changeImg">Choose another</button>
+    </div>
+    <div id="imgPick">
+      <div id="relBox"></div>
+      <div id="foundBox"></div>
+      <p class="or">Or use an image file you already have (the <code>.iso</code>, or its first <code>.part</code> file):</p>
+      <div class="row">
+        <input type="text" id="path" placeholder="Paste the file's path" spellcheck="false">
+        <button class="ghost" id="usePath">Use this file</button>
+      </div>
+    </div>
+    <div id="job1" class="hidden">
+      <div class="bar" id="bar1"><div></div></div>
+      <div class="muted small" id="job1Text"></div>
+    </div>
+  </section>
+
+  <section id="s2" class="locked">
+    <h2><span class="num" id="n2">2</span> The USB stick</h2>
+    <p class="muted small">8 GB or bigger. Everything on it will be erased.</p>
+    <div id="disks"></div>
+    <button class="ghost" id="refresh">Look again</button>
+  </section>
+
+  <section id="s3" class="locked">
+    <h2><span class="num" id="n3">3</span> Write</h2>
+    <div id="writePanel">
+      <label class="confirm"><input type="checkbox" id="confirm">
+        <span>Erase <b id="confirmDisk">the stick</b> and put Archy47 on it.</span></label>
+      <button id="write" disabled>Write to the stick</button>
+      <p class="muted small" style="margin-top:10px" id="adminNote"></p>
+    </div>
+    <div id="job3" class="hidden">
+      <div class="muted" id="job3Phase"></div>
+      <div class="bar" id="bar3"><div></div></div>
+      <div class="muted small" id="job3Text"></div>
+    </div>
+    <div id="doneBox" class="done-box hidden">
+      <div class="big">The stick is ready</div>
+      <div class="muted">Written and checked. You can take it out now.</div>
+      <ol class="next">
+        <li>Plug it into the computer you're installing on and start it from the USB stick
+          (usually F12, F2, Esc or Del at power-on opens the boot menu).</li>
+        <li>Archy47 needs UEFI. With an NVIDIA graphics card, turn Secure Boot off first.</li>
+        <li>Answer five questions; the disk you pick is erased.</li>
+      </ol>
+      <p style="margin-top:14px"><button class="ghost" id="again">Make another</button></p>
+    </div>
+    <div id="err3" class="err hidden"></div>
+  </section>
+
+  <footer>
+    <span>Only runs on this computer. Nothing is sent anywhere except the download from GitHub.</span>
+    <a href="#" id="quit">Quit</a>
+  </footer>
+</main>
+
+<script>
+const $ = id => document.getElementById(id);
+const api = (name, body) => fetch("api/" + name, {
+  method: name === "state" ? "GET" : "POST",
+  headers: name === "state" ? {} : { "Content-Type": "application/json" },
+  body: name === "state" ? undefined : JSON.stringify(body || {}),
+}).then(async r => { const j = await r.json(); if (!r.ok) throw new Error(j.error || r.statusText); return j; });
+
+let S = null, selDisk = null, showErr1 = "", writeDone = false;
+
+function size(b) {
+  if (!b) return "0 B";
+  const u = ["B", "kB", "MB", "GB", "TB"]; let i = 0;
+  while (b >= 1000 && i < u.length - 1) { b /= 1000; i++; }
+  return b.toFixed(i ? 1 : 0) + " " + u[i];
+}
+function eta(job) {
+  const secs = (Date.now() - job.started) / 1000;
+  if (secs < 2 || !job.done) return "";
+  const rate = job.done / secs, left = (job.total - job.done) / rate;
+  const t = left > 90 ? Math.round(left / 60) + " min left" : Math.max(1, Math.round(left)) + " s left";
+  return " · " + size(rate) + "/s · " + t;
+}
+function pct(job) { return job.total ? Math.min(100, job.done / job.total * 100) : 0; }
+function el(tag, cls, html) { const e = document.createElement(tag); if (cls) e.className = cls; if (html != null) e.innerHTML = html; return e; }
+function esc(s) { return String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]); }
+
+function render() {
+  if (!S) return;
+  const job = S.job, busy = job.running;
+  $("ver").textContent = S.version;
+  const winAdmin = { windows: "Windows will ask for permission (a UAC prompt).", darwin: "macOS will ask for your password.", linux: "You'll be asked for your password." };
+  $("adminNote").textContent = "Writing needs administrator rights: " + (winAdmin[S.os] || "");
+
+  // 1: image
+  const img = S.image, imgJob = busy && (job.kind === "download" || job.kind === "check");
+  $("imgChosen").classList.toggle("hidden", !img || imgJob);
+  $("imgPick").classList.toggle("hidden", !!img || imgJob);
+  $("n1").classList.toggle("done", !!img);
+  if (img) {
+    $("imgName").textContent = img.name + " (" + size(img.size) + ")";
+    $("imgDot").classList.toggle("warn", !img.verified);
+    $("imgNote").textContent = img.verified
+      ? "Checked against SHA256SUMS: complete and undamaged."
+      : "Couldn't check it: there's no SHA256SUMS file next to it. The stick is still checked after writing.";
+  }
+  const rel = $("relBox"); rel.innerHTML = "";
+  if (S.release) {
+    const b = el("button", "choice", "<b>Download the newest release</b>");
+    b.appendChild(el("span", "meta", esc(S.release.tag) + " · " + size(S.release.size)));
+    b.onclick = () => act("download");
+    rel.appendChild(b);
+  } else if (S.releaseErr) {
+    rel.appendChild(el("p", "muted small", "Couldn't get the newest release from GitHub: " + esc(S.releaseErr) + "."));
+  } else {
+    rel.appendChild(el("p", "muted small", "Looking for the newest release…"));
+  }
+  const found = $("foundBox"); found.innerHTML = "";
+  (S.found || []).forEach(f => {
+    const b = el("button", "choice", "<span>Use <b>" + esc(f.name) + "</b></span>");
+    b.appendChild(el("span", "meta", "found on this computer · " + size(f.size)));
+    b.onclick = () => act("use", { path: f.parts[0] });
+    found.appendChild(b);
+  });
+  $("job1").classList.toggle("hidden", !imgJob && !showErr1);
+  if (imgJob) {
+    $("bar1").firstElementChild.style.width = pct(job) + "%";
+    $("job1Text").textContent = (job.kind === "download" ? "Downloading " : "Checking the image ") +
+      size(job.done) + " of " + size(job.total) + eta(job);
+  } else if (showErr1) {
+    $("bar1").classList.add("hidden");
+    $("job1Text").innerHTML = '<div class="err">' + esc(showErr1) + "</div>";
+  }
+
+  // 2: disk
+  const s2 = $("s2"), writing = busy && job.kind === "write";
+  s2.classList.toggle("locked", !img || writing || writeDone);
+  const list = $("disks"); list.innerHTML = "";
+  if (selDisk && !(S.disks || []).some(d => d.id === selDisk)) selDisk = null;
+  if (!(S.disks || []).length) {
+    list.appendChild(el("p", "muted", S.disksErr ? "Couldn't list disks: " + esc(S.disksErr)
+      : "No USB stick found. Plug one in, then press Look again."));
+  }
+  (S.disks || []).forEach(d => {
+    const small = img && d.size < img.size;
+    const b = el("button", "choice" + (selDisk === d.id ? " sel" : ""), "<b>" + esc(d.name || "USB disk") + "</b>");
+    b.appendChild(el("span", "meta", (small ? "too small · " : "") + size(d.size) + " · " + esc(d.id)));
+    b.disabled = small;
+    b.onclick = () => { selDisk = d.id; $("confirm").checked = false; render(); };
+    list.appendChild(b);
+  });
+  $("n2").classList.toggle("done", !!selDisk);
+
+  // 3: write
+  const disk = (S.disks || []).find(d => d.id === selDisk);
+  $("s3").classList.toggle("locked", !img || (!disk && !writing && !writeDone));
+  $("confirmDisk").textContent = disk ? disk.label : "the stick";
+  $("write").disabled = !disk || !$("confirm").checked || busy;
+  $("writePanel").classList.toggle("hidden", writing || writeDone);
+  $("job3").classList.toggle("hidden", !writing);
+  if (writing) {
+    const phases = { waiting: "Waiting for permission…", preparing: "Getting the stick ready…", writing: "Writing", checking: "Checking what was written", done: "Finishing…" };
+    $("job3Phase").textContent = phases[job.phase] || job.phase;
+    const bar = $("bar3");
+    bar.classList.toggle("busy", job.phase === "waiting" || job.phase === "preparing");
+    bar.firstElementChild.style.width = pct(job) + "%";
+    $("job3Text").textContent = (job.phase === "writing" || job.phase === "checking")
+      ? size(job.done) + " of " + size(job.total) + eta(job) : (job.diskName || "");
+  }
+  if (job.kind === "write" && !busy && job.ok) writeDone = true;
+  $("doneBox").classList.toggle("hidden", !writeDone);
+  $("n3").classList.toggle("done", writeDone);
+  const e3 = $("err3"), werr = job.kind === "write" && !busy && job.error;
+  e3.classList.toggle("hidden", !werr);
+  if (werr) e3.textContent = job.error;
+}
+
+async function act(name, body) {
+  showErr1 = "";
+  try { S = await api(name, body); } catch (e) {
+    if (name === "write") { $("err3").textContent = e.message; $("err3").classList.remove("hidden"); }
+    else showErr1 = e.message;
+  }
+  render();
+}
+
+async function poll() {
+  try {
+    const prev = S && S.job;
+    S = await api("state");
+    const j = S.job;
+    if (prev && prev.running && !j.running && j.kind !== "write" && j.error) showErr1 = j.error;
+    render();
+  } catch (e) { /* app closed */ }
+  setTimeout(poll, S && S.job.running ? 400 : 1500);
+}
+
+$("usePath").onclick = () => act("use", { path: $("path").value });
+$("path").onkeydown = e => { if (e.key === "Enter") $("usePath").click(); };
+$("changeImg").onclick = () => { writeDone = false; act("reset", { image: true }); };
+$("refresh").onclick = () => act("refresh");
+$("confirm").onchange = render;
+$("write").onclick = () => { $("err3").classList.add("hidden"); act("write", { disk: selDisk }); };
+$("again").onclick = () => { writeDone = false; selDisk = null; $("confirm").checked = false; act("reset"); };
+$("quit").onclick = async e => {
+  e.preventDefault();
+  try { await api("quit"); document.body.innerHTML = '<main><h1>Archy47 <span style="color:var(--accent)">USB Maker</span></h1><p class="sub">Closed. You can close this tab.</p></main>'; }
+  catch (err) { $("err3").textContent = err.message; $("err3").classList.remove("hidden"); }
+};
+poll();
+</script>
+</body>
+</html>
