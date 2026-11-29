@@ -53,8 +53,9 @@ read_list() { sed -e 's/#.*//' -e 's/[[:space:]]\+$//' -e '/^$/d' "$1"; }
 {
   for l in "${lists[@]}"; do read_list "$src/packages/$l.txt"; done
   for f in "$src"/hardware/*/packages.txt; do [[ -f $f ]] && read_list "$f"; done
-  # Packages the installer adds for detected hardware (steps/40-hardware.sh echoes them).
-  grep -oE '\becho [a-z0-9][a-z0-9.+-]+' "$src/steps/40-hardware.sh" | awk '{print $2}'
+  # Every package a hardware quirk can add (third column of hardware/quirks.conf), so the
+  # image installs offline on any machine.
+  sed -e 's/#.*//' "$src/hardware/quirks.conf" | awk -F'|' 'NF >= 3 {print $3}' | tr -s ' ' '\n' | sed '/^$/d'
   # The base system the USB installer sets up, and both CPU microcode packages.
   read_list "$here/packages-base.txt"
 } | grep -v '^lib32-' | sort -u > "$work/wanted.txt"
