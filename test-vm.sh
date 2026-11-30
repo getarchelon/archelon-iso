@@ -71,6 +71,7 @@ timeout 1800 qemu-system-x86_64 "${common[@]}" "${install_net[@]}" "${fw[@]}" \
 echo "   VM ran $((SECONDS - start))s"
 grep -a "ARCHELON-TEST" install-serial.log || { echo "   no result; last lines:"; tail -30 install-serial.log; exit 1; }
 grep -aq "ARCHELON-TEST: installed" install-serial.log || exit 1
+grep -aq "ARCHELON-TEST: boot entry" install-serial.log || { echo "   no firmware boot entry (Linux Boot Manager, BootNext)"; exit 1; }
 if ((NOKEYS)); then grep -aq "ARCHELON-TEST: keyring set up by the installer" install-serial.log || { echo "   NOKEYS: the installer did not set the keys up"; exit 1; }; fi
 # Online, network time sets the clock before the installer looks; offline, the installer
 # has to move it forward itself.

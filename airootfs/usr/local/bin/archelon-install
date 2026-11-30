@@ -118,7 +118,12 @@ if ((${#small[@]})); then
 fi
 ((${#disks[@]})) || die "no disk big enough: Archelon needs at least 30 GB (found: $(for d in "${small[@]}"; do printf '%s %s  ' "${d#/dev/}" "$(lsblk -dno SIZE "$d" | tr -d ' ')"; done))"
 
-disk_desc() { printf '%s · %s' "$(lsblk -dno SIZE "$1" | tr -d ' ')" "$(lsblk -dno MODEL "$1" | sed 's/  */ /g; s/ *$//')"; }
+disk_desc() {   # "953.9G · SAMSUNG MZVL21T0", or just the size when there's no model (VMs)
+  local size model
+  size=$(lsblk -dno SIZE "$1" | tr -d ' ')
+  model=$(lsblk -dno MODEL "$1" | sed 's/  */ /g; s/^ *//; s/ *$//')
+  printf '%s%s' "$size" "${model:+ · $model}"
+}
 q_disk() {
   local items=() d i=0
   for d in "${disks[@]}"; do items+=("${d#/dev/}"$'\t'"$(disk_desc "$d")"); done
@@ -235,7 +240,7 @@ q_encrypt
 review_line() { printf '     %s%d%s  %s  %s\n' "$C_DIM" "$1" "$C_OFF" "$(title_fmt "$2")" "$3"; }
 while :; do
   printf '\n  %sReady to install%s\n\n' "$C_B" "$C_OFF"
-  review_line 1 "Disk" "${DISK#/dev/}  ${C_DIM}$(disk_desc "$DISK"), ${C_WARN}erased${C_OFF}"
+  review_line 1 "Disk" "${DISK#/dev/}  ${C_DIM}$(disk_desc "$DISK")${C_OFF}  ${C_WARN}erased${C_OFF}"
   review_line 2 "Keyboard" "$KEYMAP"
   review_line 3 "Time zone" "$TZ_NAME"
   review_line 4 "Language" "$LOCALE"
@@ -326,7 +331,9 @@ export NVIDIA_DRIVER PROFILE EXTRAS WITH_AI
 collect_packages
 mapfile -t -O "${#PKGS[@]}" PKGS < <(sed -e 's/#.*//' -e 's/[[:space:]]\+$//' -e '/^$/d' /opt/archelon/packages-base.txt)
 PKGS+=(google-chrome)
-case $(cpu_vendor) in
+# Only this CPU's microcode (packages-base.txt lists both). HW_CPU_VENDOR comes from
+# hw_scan, which collect_packages runs (lib/hardware.sh).
+case ${HW_CPU_VENDOR:-} in
   GenuineIntel) PKGS=("${PKGS[@]/amd-ucode/}") ;;
   AuthenticAMD) PKGS=("${PKGS[@]/intel-ucode/}") ;;
 esac
@@ -565,13 +572,24 @@ fi
 unset LUKS_PW
 root_opts+=" rootflags=subvol=@"
 run arch-chroot "$MNT" mkinitcpio -P
-run arch-chroot "$MNT" bootctl install
+# --variables=yes: bootctl leaves the firmware's boot entries alone inside a chroot, so
+# without it there's no "Linux Boot Manager" entry at all (the disk then only starts
+# through the fallback loader, after any USB stick). If the firmware won't take it,
+# install without.
+if ! run arch-chroot "$MNT" bootctl --variables=yes install; then
+  log "bootctl couldn't write the firmware's boot entry; installing without it"
+  run arch-chroot "$MNT" bootctl install
+fi
 # The next start goes to the new system even with the stick still in (many PCs boot a USB
 # stick before the internal disk, and that would be this installer again): the firmware's
 # BootNext, once, for the entry bootctl just made.
 boot_entry=$(arch-chroot "$MNT" efibootmgr 2>/dev/null | sed -n 's/^Boot\([0-9A-Fa-f]\{4\}\)\*\{0,1\} Linux Boot Manager.*/\1/p' | head -n 1)
 if [[ -n $boot_entry ]]; then
-  arch-chroot "$MNT" efibootmgr -q -n "$boot_entry" 2>/dev/null || log "couldn't set BootNext to $boot_entry"
+  if arch-chroot "$MNT" efibootmgr -q -n "$boot_entry" 2>/dev/null; then
+    ((TEST)) && echo "ARCHELON-TEST: boot entry $boot_entry, next start"
+  else
+    log "couldn't set BootNext to $boot_entry"
+  fi
 else
   log "no Linux Boot Manager entry found for BootNext"
 fi
