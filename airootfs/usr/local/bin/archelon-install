@@ -518,6 +518,7 @@ After=local-fs.target
 [Service]
 Type=oneshot
 ExecStart=/bin/sh -c 'for f in /home/*/.archelon-test-rollback; do [ -e "$f" ] || continue; rm -f "$f"; if [ -e /etc/archelon-test-marker ]; then echo "ARCHELON-TEST: rollback failed (the marker is still there)"; else echo "ARCHELON-TEST: rollback ok"; fi > /dev/ttyS0; done'
+ExecStart=/bin/sh -c 'echo "ARCHELON-TEST: hardening apparmor=$(cat /sys/module/apparmor/parameters/enabled 2>/dev/null) kptr=$(sysctl -n kernel.kptr_restrict) kexec=$(sysctl -n kernel.kexec_load_disabled)" > /dev/ttyS0'
 
 [Install]
 WantedBy=multi-user.target

@@ -187,5 +187,8 @@ grep -aq "ARCHELON-TEST: first boot ok" firstboot-serial.log
 grep -aqE "ARCHELON-TEST: root /dev/mapper/root\[/@\] +btrfs" firstboot-serial.log || { echo "root: not encrypted btrfs on @"; exit 1; }
 grep -aq "ARCHELON-TEST: firewall Status: active" firstboot-serial.log || { echo "firewall: not active"; exit 1; }
 grep -aq "ARCHELON-TEST: rollback ok" firstboot-serial.log || { echo "rollback: not confirmed after the restart"; exit 1; }
+# Hardening, from the restart after the first-boot setup (AppArmor takes effect then).
+grep -aq "ARCHELON-TEST: hardening apparmor=Y kptr=2 kexec=1" firstboot-serial.log \
+  || { echo "hardening: not in effect ($(grep -a "ARCHELON-TEST: hardening" firstboot-serial.log || echo no report))"; exit 1; }
 '
 echo "Screenshots in $vm"
