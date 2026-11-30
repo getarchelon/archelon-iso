@@ -10,7 +10,8 @@
 # 3. Desktop: logs in at the login screen and saves screenshots of the fresh desktop,
 #    the launcher, four colour themes, tiled terminals, the Super ring (and its spaces)
 #    and the Spotlight browsing apps and answering (vm/shot-*.png).
-# Exits non-zero if the install or the first-boot setup fails.
+# Exits non-zero if the install or the first-boot setup fails, or the disk isn't an
+# encrypted btrfs, the firewall isn't on, or a rollback doesn't take after a restart.
 # The container script is single-quoted on purpose: it expands inside the container.
 # shellcheck disable=SC2016
 set -Eeuo pipefail
@@ -19,6 +20,9 @@ here=$(cd "$(dirname "$0")" && pwd)
 iso=${1:?usage: $0 <image.iso or image.iso.part0>}
 vm=${VM_DIR:-$here/vm}
 minutes=${MINUTES:-20}
+# ASKPASS=1: no key file in the initramfs, so the disk password is typed at each start
+# (on the console before the first-boot setup, on the boot splash after it).
+askpass=${ASKPASS:-0}
 mkdir -p "$vm"
 if [[ $iso == *.part0 ]]; then
   cat "${iso%0}"* > "$vm/joined.iso"
@@ -26,7 +30,7 @@ if [[ $iso == *.part0 ]]; then
 fi
 iso=$(realpath "$iso")
 
-docker run --rm --device /dev/kvm -v "$iso:/image.iso:ro" -v "$vm:/vm" -e MINUTES="$minutes" \
+docker run --rm --device /dev/kvm -v "$iso:/image.iso:ro" -v "$vm:/vm" -e MINUTES="$minutes" -e ASKPASS="$askpass" \
   archlinux:latest bash -c '
 set -euo pipefail
 pacman -Sy --noconfirm --needed qemu-base qemu-hw-display-virtio-vga qemu-hw-display-virtio-gpu \
@@ -47,7 +51,7 @@ echo "== install (label $label)"
 start=$SECONDS
 timeout 1800 qemu-system-x86_64 "${common[@]}" "${fw[@]}" \
   -kernel vmlinuz-linux -initrd initramfs-linux.img \
-  -append "archisobasedir=arch archisolabel=$label archelon.test=1" \
+  -append "archisobasedir=arch archisolabel=$label archelon.test=1$( ((ASKPASS)) && echo " archelon.test.askpass=1")" \
   -drive file=/image.iso,media=cdrom,readonly=on \
   -drive file=disk.qcow2,if=virtio \
   -display none -serial file:install-serial.log -no-reboot || true
@@ -85,7 +89,12 @@ touch firstboot-serial.log
 start=$SECONDS
 {
   exec 3>&1
-  sleep 40; shot 00-console
+  if ((ASKPASS)); then
+    sleep 20; shot 00-password; keys tester; echo "sendkey ret"; sleep 25
+  else
+    sleep 40
+  fi
+  shot 00-console
   keys tester; echo "sendkey ret"; sleep 3; keys tester; echo "sendkey ret"
   n=1
   while ((SECONDS - start < MINUTES * 60)); do
@@ -95,6 +104,7 @@ start=$SECONDS
   if grep -aq "ARCHELON-TEST: first boot ok" firstboot-serial.log; then
     # Restarting into the login screen, then the desktop.
     sleep 10
+    if ((ASKPASS)); then sleep 15; shot 02-splash-password; keys tester; echo "sendkey ret"; sleep 10; fi
     for try in 1 2 3; do
       wait_screen 1 15 300 || true; shot 02-greeter
       keys tester; echo "sendkey ret"; sleep 2; keys tester; echo "sendkey ret"
@@ -144,5 +154,9 @@ for f in sorted(glob.glob(\"/vm/shot-*.ppm\")):
 rm -f /vm/shot-*.ppm
 grep -a "ARCHELON-TEST" firstboot-serial.log || { echo "first boot: no result"; tail -40 firstboot-serial.log; exit 1; }
 grep -aq "ARCHELON-TEST: first boot ok" firstboot-serial.log
+# Security: an encrypted btrfs root, the firewall on, snapshots, and a rollback that took.
+grep -aqE "ARCHELON-TEST: root /dev/mapper/root\[/@\] +btrfs" firstboot-serial.log || { echo "root: not encrypted btrfs on @"; exit 1; }
+grep -aq "ARCHELON-TEST: firewall Status: active" firstboot-serial.log || { echo "firewall: not active"; exit 1; }
+grep -aq "ARCHELON-TEST: rollback ok" firstboot-serial.log || { echo "rollback: not confirmed after the restart"; exit 1; }
 '
 echo "Screenshots in $vm"

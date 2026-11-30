@@ -6,6 +6,8 @@ mkinitcpio-archiso
 archlinux-keyring
 arch-install-scripts
 gptfdisk
+btrfs-progs
+cryptsetup
 dosfstools
 e2fsprogs
 parted

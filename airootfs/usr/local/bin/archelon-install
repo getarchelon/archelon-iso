@@ -1,7 +1,8 @@
 #!/bin/bash
 # Archelon USB installer. Starts by itself on the first console of the live system.
 #
-# Asks five things (disk, keyboard, time zone, name, password), then installs Archelon
+# Asks a few things (disk, keyboard, time zone, name, password, disk encryption), then
+# installs Archelon (encrypted with LUKS2 unless you say no, on btrfs with snapshots)
 # from the packages on this USB stick, with no internet needed. On first login the
 # Archelon installer finishes the per-user setup (and adds extras if you're online).
 # ask() sets its variable with printf -v (SC2154); the colour and FANCY variables are
@@ -38,9 +39,12 @@ trap stopped ERR
 
 # Test mode, for automated VM tests only: boot option archelon.test=1 answers every
 # question with a default (first disk, user "tester", password "tester"), copies the
-# output to the serial port and powers off at the end.
-TEST=0
+# output to the serial port and powers off at the end. The disk is encrypted with the
+# password "tester", plus a key file in the initramfs so the VM starts unattended;
+# archelon.test.askpass=1 leaves that out, to test typing the password at power-on.
+TEST=0 ASKPASS=0
 grep -qw 'archelon.test=1' /proc/cmdline && TEST=1
+grep -qw 'archelon.test.askpass=1' /proc/cmdline && ASKPASS=1
 if ((TEST)); then
   exec > >(tee /dev/ttyS0) 2>&1
   FANCY=0 C_ACC='' C_OK='' C_WARN='' C_ERR='' C_DIM='' C_B='' C_OFF='' CLR=''
@@ -139,6 +143,35 @@ done
 ask HOST "Computer name" archelon
 [[ $HOST =~ ^[a-zA-Z0-9][a-zA-Z0-9-]{0,62}$ ]] || HOST=archelon
 
+# Disk encryption: on unless you say no. Without it, anyone with the laptop can read
+# everything on it. The password is asked at every power-on, on the boot splash (a
+# Bluetooth keyboard doesn't work there yet; use the built-in or a USB one).
+ENCRYPT=1 LUKS_PW=""
+if ((TEST)); then
+  LUKS_PW=tester
+else
+  echo
+  echo "  Encrypting the disk keeps everything on it unreadable without a password, which"
+  echo "  you type each time the computer starts. Recommended, especially on a laptop."
+  ask enc "Encrypt the disk? (Y/n)" Y
+  [[ $enc = [nN]* ]] && ENCRYPT=0
+  if ((ENCRYPT)); then
+    ask same "Use your login password for the disk too? (Y/n)" Y
+    if [[ $same != [nN]* ]]; then
+      LUKS_PW=$PW1
+    else
+      while :; do
+        read -r -s -p "  Disk password: " LUKS_PW </dev/tty; echo
+        read -r -s -p "  Disk password again: " pw2 </dev/tty; echo
+        [[ -n $LUKS_PW && $LUKS_PW == "$pw2" ]] && break
+        [[ -z $LUKS_PW ]] && echo "  The password can't be empty." || echo "  They don't match, try again."
+      done
+      unset pw2
+    fi
+    ((${#LUKS_PW} >= 8)) || warn "a short disk password is easy to guess; consider 8 characters or more"
+  fi
+fi
+
 echo
 printf '  %sEverything on %s will be erased:%s\n\n' "$C_B" "$DISK" "$C_OFF"
 lsblk -o NAME,SIZE,FSTYPE,LABEL "$DISK" | sed 's/^/    /'
@@ -157,12 +190,31 @@ run partprobe "$DISK"; udevadm settle
 mapfile -t parts < <(lsblk -lnpo NAME "$DISK" | tail -n +2)
 ESP=${parts[0]} ROOT=${parts[1]}
 run mkfs.fat -F32 -n ARCHELONEFI "$ESP"
-run mkfs.ext4 -F -L archelon "$ROOT"
+ROOTFS=$ROOT LUKS_UUID=""
+if ((ENCRYPT)); then
+  spin_text "$(title_fmt "$STEP_TITLE")  ${C_DIM}encrypting$C_OFF"
+  printf '%s' "$LUKS_PW" | run cryptsetup luksFormat --type luks2 --batch-mode --label archelon-crypt --key-file=- "$ROOT"
+  printf '%s' "$LUKS_PW" | run cryptsetup open --key-file=- "$ROOT" root
+  LUKS_UUID=$(blkid -s UUID -o value "$ROOT")
+  ROOTFS=/dev/mapper/root
+fi
+# btrfs, in subvolumes: @ is the system (what snapshots and archelon-rollback cover);
+# home, logs, the package cache and the snapshots themselves sit beside it, so a rollback
+# leaves them alone.
+run mkfs.btrfs -f -L archelon "$ROOTFS"
 mkdir -p "$MNT"
-mount "$ROOT" "$MNT"
-mkdir -p "$MNT/boot"
+mount "$ROOTFS" "$MNT"
+for sv in @ @home @snapshots @var_log @pkg; do run btrfs subvolume create "$MNT/$sv"; done
+umount "$MNT"
+BTRFS_OPTS=noatime,compress=zstd:1
+mount -o "subvol=@,$BTRFS_OPTS" "$ROOTFS" "$MNT"
+mkdir -p "$MNT"/{boot,home,.snapshots,var/log,var/cache/pacman/pkg}
+mount -o "subvol=@home,$BTRFS_OPTS" "$ROOTFS" "$MNT/home"
+mount -o "subvol=@snapshots,$BTRFS_OPTS" "$ROOTFS" "$MNT/.snapshots"
+mount -o "subvol=@var_log,$BTRFS_OPTS" "$ROOTFS" "$MNT/var/log"
+mount -o "subvol=@pkg,$BTRFS_OPTS" "$ROOTFS" "$MNT/var/cache/pacman/pkg"
 mount -o fmask=0077,dmask=0077 "$ESP" "$MNT/boot"
-ok "$(lsblk -dno SIZE "$DISK" | tr -d ' ') · 1 GB boot, the rest for Archelon"
+ok "$(lsblk -dno SIZE "$DISK" | tr -d ' ') · 1 GB boot, the rest for Archelon ($( ((ENCRYPT)) && echo "encrypted, " )btrfs)"
 
 # ---------------------------------------------------------------- packages
 step "Archelon"
@@ -213,6 +265,8 @@ ok "${#keep[@]} packages, $(gpu_summary) graphics${NVIDIA_DRIVER:+ (NVIDIA: $NVI
 # ---------------------------------------------------------------- system
 step "System"
 genfstab -U "$MNT" >> "$MNT/etc/fstab"
+# By name only: a rollback swaps which subvolume is called @, so subvolid= would pin the old one.
+sed -i -E 's/,subvolid=[0-9]+//; s/subvolid=[0-9]+,//' "$MNT/etc/fstab"
 # Arch's normal repos for updates, with multilib for Steam.
 cp /etc/pacman.conf "$MNT/etc/pacman.conf"
 sed -i '/^#\[multilib\]/,/^#Include/ s/^#//' "$MNT/etc/pacman.conf"
@@ -271,6 +325,18 @@ if [[ -f ~/.archelon-first-boot && $(tty) == /dev/tty1 ]]; then
   rm -f ~/.archelon-first-boot
   if ~/.local/share/archelon/install.sh --yes 2>&1 | tee /dev/ttyS0; (( PIPESTATUS[0] == 0 )); then
     echo "ARCHELON-TEST: first boot ok" > /dev/ttyS0
+    { echo "ARCHELON-TEST: root $(findmnt -no SOURCE,FSTYPE /)"
+      echo "ARCHELON-TEST: disk $(lsblk -nro TYPE,FSTYPE | tr '\n' ' ')"
+      echo "ARCHELON-TEST: firewall $(sudo ufw status | head -1)"
+      echo "ARCHELON-TEST: snapshots $(sudo snapper -c root list --columns number,description | tail -n +3 | wc -l)"
+      sudo snapper -c root list --columns number,description | tail -4
+      # Rollback: a snapshot, then a marker file, then back to the snapshot; after the
+      # restart archelon-test-report.service says whether the marker is gone.
+      n=$(sudo snapper -c root create -p -d "test: before the marker")
+      sudo touch /etc/archelon-test-marker
+      touch ~/.archelon-test-rollback
+      ARCHELON_YES=1 archelon-rollback "$n" || echo "ARCHELON-TEST: rollback failed (command)"
+    } > /dev/ttyS0 2>&1
   else
     echo "ARCHELON-TEST: first boot failed" > /dev/ttyS0
     tail -60 ~/.cache/archelon/install-*.log > /dev/ttyS0 2>&1
@@ -278,6 +344,19 @@ if [[ -f ~/.archelon-first-boot && $(tty) == /dev/tty1 ]]; then
   sleep 2; systemctl reboot
 fi
 PROFILE
+  cat > "$MNT/etc/systemd/system/archelon-test-report.service" <<'UNIT'
+[Unit]
+Description=Archelon test: report on the rollback after the restart
+After=local-fs.target
+
+[Service]
+Type=oneshot
+ExecStart=/bin/sh -c 'for f in /home/*/.archelon-test-rollback; do [ -e "$f" ] || continue; rm -f "$f"; if [ -e /etc/archelon-test-marker ]; then echo "ARCHELON-TEST: rollback failed (the marker is still there)"; else echo "ARCHELON-TEST: rollback ok"; fi > /dev/ttyS0; done'
+
+[Install]
+WantedBy=multi-user.target
+UNIT
+  arch-chroot "$MNT" systemctl enable archelon-test-report.service >/dev/null 2>&1
   echo "$USER_NAME ALL=(ALL:ALL) NOPASSWD: ALL" > "$MNT/etc/sudoers.d/90-archelon-test"
   chmod 440 "$MNT/etc/sudoers.d/90-archelon-test"
   arch-chroot "$MNT" usermod -aG uucp "$USER_NAME"
@@ -286,9 +365,48 @@ touch "$home/.archelon-first-boot"
 arch-chroot "$MNT" chown -R "$USER_NAME:$USER_NAME" "/home/$USER_NAME"
 ok "$USER_NAME"
 
+step "Snapshots"
+# snapper's root config, with its snapshots in @snapshots (mounted at /.snapshots) rather
+# than the subvolume create-config makes inside @, so a rollback keeps them.
+umount "$MNT/.snapshots" && rmdir "$MNT/.snapshots"
+run arch-chroot "$MNT" snapper --no-dbus -c root create-config /
+run btrfs subvolume delete "$MNT/.snapshots"
+mkdir "$MNT/.snapshots"
+mount -o "subvol=@snapshots,$BTRFS_OPTS" "$ROOTFS" "$MNT/.snapshots"
+chmod 750 "$MNT/.snapshots"
+sed -i -E -e 's/^TIMELINE_CREATE=.*/TIMELINE_CREATE="no"/' -e 's/^NUMBER_LIMIT=.*/NUMBER_LIMIT="10"/' \
+  -e 's/^NUMBER_LIMIT_IMPORTANT=.*/NUMBER_LIMIT_IMPORTANT="5"/' -e 's/^ALLOW_GROUPS=.*/ALLOW_GROUPS="wheel"/' \
+  -e 's/^SYNC_ACL=.*/SYNC_ACL="yes"/' "$MNT/etc/snapper/configs/root"
+run arch-chroot "$MNT" systemctl enable snapper-cleanup.timer
+ok "before every package change and Archelon's fixes (archelon-rollback)"
+
 step "Boot loader"
+# Unlock the disk early in boot: sd-encrypt for the systemd initramfs (Arch's default),
+# encrypt for the older busybox one.
+conf=$MNT/etc/mkinitcpio.conf
+root_opts="root=UUID=$(blkid -s UUID -o value "$ROOTFS")"
+if ((ENCRYPT)); then
+  if grep -qE '^HOOKS=.*\bsystemd\b' "$conf"; then
+    sed -i -E '/^HOOKS=/ s/\bblock\b/block sd-encrypt/' "$conf"
+    root_opts="rd.luks.name=$LUKS_UUID=root root=/dev/mapper/root"
+  else
+    sed -i -E '/^HOOKS=/ s/\bblock\b/block encrypt/' "$conf"
+    root_opts="cryptdevice=UUID=$LUKS_UUID:root root=/dev/mapper/root"
+  fi
+  if ((TEST && !ASKPASS)); then
+    # The VM test starts unattended: a second key, in the initramfs only.
+    install -d -m700 "$MNT/etc/cryptsetup-keys.d"
+    dd if=/dev/urandom of="$MNT/etc/cryptsetup-keys.d/root.key" bs=64 count=1 status=none
+    chmod 600 "$MNT/etc/cryptsetup-keys.d/root.key"
+    printf '%s' "$LUKS_PW" | cryptsetup luksAddKey --key-file=- "$ROOT" "$MNT/etc/cryptsetup-keys.d/root.key"
+    sed -i -E 's|^FILES=\(|FILES=(/etc/cryptsetup-keys.d/root.key |' "$conf"
+    root_opts+=" rd.luks.key=$LUKS_UUID=/etc/cryptsetup-keys.d/root.key"
+  fi
+fi
+unset LUKS_PW
+root_opts+=" rootflags=subvol=@"
+run arch-chroot "$MNT" mkinitcpio -P
 run arch-chroot "$MNT" bootctl install
-root_uuid=$(blkid -s UUID -o value "$ROOT")
 ucode=""
 [[ -f $MNT/boot/intel-ucode.img ]] && ucode="initrd  /intel-ucode.img"
 [[ -f $MNT/boot/amd-ucode.img ]] && ucode="initrd  /amd-ucode.img"
@@ -300,15 +418,17 @@ for e in archelon:initramfs-linux:"quiet loglevel=3" archelon-recovery:initramfs
     echo "linux   /vmlinuz-linux"
     [[ -n $ucode ]] && echo "$ucode"
     echo "initrd  /$img.img"
-    echo "options root=UUID=$root_uuid rw $opts"
+    echo "options $root_opts rw $opts"
   } > "$MNT/boot/loader/entries/$name.conf"
 done
 sed -i 's/^title   Archelon-recovery/title   Archelon (recovery)/' "$MNT/boot/loader/entries/archelon-recovery.conf"
 ok "systemd-boot"
 
+arch-chroot "$MNT" snapper --no-dbus -c root create -d "Archelon installed" >/dev/null 2>&1 || true
 sync
 arch-chroot "$MNT" gpgconf --homedir /etc/pacman.d/gnupg --kill all >/dev/null 2>&1 || true
 umount -R "$MNT" 2>/dev/null || { fuser -km "$MNT" >/dev/null 2>&1 || true; sleep 1; umount -R "$MNT"; }
+((ENCRYPT)) && cryptsetup close root 2>/dev/null || true
 trap - ERR
 took=$((SECONDS - START))
 printf '\n  %s%sDone in %dm %02ds.%s Remove the USB stick, then press Enter to restart.\n' \

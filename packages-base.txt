@@ -14,3 +14,7 @@ nano
 man-db
 bash-completion
 efibootmgr
+btrfs-progs
+cryptsetup
+snapper
+snap-pac

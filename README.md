@@ -35,12 +35,25 @@ Or by hand:
    Ventoy, or `sudo dd if=archelon.iso of=/dev/sdX bs=4M status=progress oflag=sync`.
 3. **Start the computer from the stick.** Archelon needs UEFI. Turn off Secure Boot in the
    firmware settings if the computer has an NVIDIA GPU.
-4. **Answer five questions:** disk, keyboard, time zone, user name and password. Then type
-   the disk's name to confirm. Everything on that disk is erased.
+4. **Answer a few questions:** disk, keyboard, time zone, user name and password, and
+   whether to encrypt the disk (yes unless you say no; it can use your login password).
+   Then type the disk's name to confirm. Everything on that disk is erased.
 5. **Restart and log in.** Archelon finishes setting up on the first login: your desktop,
    theme and apps. If you're online it also offers the extras (development, gaming,
    office…) and installs the AI tools; offline it finishes without them, and running
    `~/.local/share/archelon/install.sh` later adds them.
+
+## The disk it makes
+
+- **Encrypted** (LUKS2) unless you said no. The password is asked at every power-on, on
+  the boot splash. A Bluetooth keyboard can't type it there yet: use the built-in one or
+  a USB keyboard.
+- **btrfs**, in subvolumes: `@` (the system), `@home`, `@var_log`, `@pkg` (the package
+  cache) and `@snapshots`, with zstd compression.
+- **Snapshots** (snapper) before every package change and before Archelon's system
+  fixes; `archelon-rollback` puts the system back to one, leaving your home folder alone.
+- **systemd-boot** on a 1 GB EFI partition, a firewall (ufw) that lets nothing in, and
+  zram for swap.
 
 ## What's on the image
 
