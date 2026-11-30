@@ -566,6 +566,15 @@ unset LUKS_PW
 root_opts+=" rootflags=subvol=@"
 run arch-chroot "$MNT" mkinitcpio -P
 run arch-chroot "$MNT" bootctl install
+# The next start goes to the new system even with the stick still in (many PCs boot a USB
+# stick before the internal disk, and that would be this installer again): the firmware's
+# BootNext, once, for the entry bootctl just made.
+boot_entry=$(arch-chroot "$MNT" efibootmgr 2>/dev/null | sed -n 's/^Boot\([0-9A-Fa-f]\{4\}\)\*\{0,1\} Linux Boot Manager.*/\1/p' | head -n 1)
+if [[ -n $boot_entry ]]; then
+  arch-chroot "$MNT" efibootmgr -q -n "$boot_entry" 2>/dev/null || log "couldn't set BootNext to $boot_entry"
+else
+  log "no Linux Boot Manager entry found for BootNext"
+fi
 ucode=""
 [[ -f $MNT/boot/intel-ucode.img ]] && ucode="initrd  /intel-ucode.img"
 [[ -f $MNT/boot/amd-ucode.img ]] && ucode="initrd  /amd-ucode.img"
@@ -590,7 +599,7 @@ umount -R "$MNT" 2>/dev/null || { fuser -km "$MNT" >/dev/null 2>&1 || true; slee
 ((ENCRYPT)) && cryptsetup close root 2>/dev/null || true
 trap - ERR
 took=$((SECONDS - START))
-printf '\n  %s%sDone in %dm %02ds.%s Remove the USB stick, then press Enter to restart.\n' \
+printf '\n  %s%sDone in %dm %02ds.%s Press Enter to restart, then take the USB stick out.\n' \
   "$C_ACC" "$C_B" $((took / 60)) $((took % 60)) "$C_OFF"
 printf '  Log in as %s. Archelon finishes setting up on that first login.\n\n' "$USER_NAME"
 if ((TEST)); then echo "ARCHELON-TEST: installed in ${took}s"; systemctl poweroff; fi
