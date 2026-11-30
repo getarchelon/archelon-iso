@@ -1,0 +1,106 @@
+# The USB Maker, end to end on real Macs (Apple Silicon and Intel): build it, attach an
+# 8 GB disk image formatted like a used stick, have the app write the latest Archy47
+# image to it through its own web API (as root, like after the password prompt), then
+# check every byte against SHA256SUMS. GitHub's Mac runners have no USB ports, so the
+# disk image stands in for the stick (ARCHY47_USB_MAKER_TEST_DISK_IMAGES=1, test only).
+name: USB Maker on macOS
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ["usb-maker/**", ".github/workflows/usb-maker-macos.yml"]
+  release:
+    types: [published]
+
+permissions:
+  contents: read
+
+jobs:
+  e2e:
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [macos-15, macos-15-intel]   # Apple Silicon, Intel
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.23"
+
+      - name: Build and test
+        working-directory: usb-maker
+        run: |
+          go test ./...
+          CGO_ENABLED=0 go build -trimpath -o "$RUNNER_TEMP/maker" .
+          "$RUNNER_TEMP/maker" --version
+          uname -m; sw_vers
+
+      - name: Get the latest image
+        run: |
+          mkdir -p "$RUNNER_TEMP/img" && cd "$RUNNER_TEMP/img"
+          tag=$(gh release view -R "$GITHUB_REPOSITORY" --json tagName -q .tagName)
+          gh release download "$tag" -R "$GITHUB_REPOSITORY" -p 'archy47-*.iso*' -p SHA256SUMS
+          ls -la
+
+      - name: A used 8 GB "stick"
+        run: |
+          mkfile -n 8g "$RUNNER_TEMP/stick.img"
+          dev=$(hdiutil attach -imagekey diskimage-class=CRawDiskImage -nomount "$RUNNER_TEMP/stick.img" | awk 'NR==1{print $1}')
+          echo "dev=$dev" >> "$GITHUB_ENV"
+          diskutil eraseDisk FAT32 OLDSTICK MBR "$dev"
+          echo hi > /Volumes/OLDSTICK/photos.txt
+          diskutil list "$dev"
+
+      - name: Write it with the app
+        run: |
+          sudo env ARCHY47_USB_MAKER_TEST_DISK_IMAGES=1 "$RUNNER_TEMP/maker" --no-browser --port 9000 > "$RUNNER_TEMP/maker.log" 2>&1 &
+          for i in $(seq 60); do
+            tok=$(grep -oE '127.0.0.1:9000/[0-9a-f]+/' "$RUNNER_TEMP/maker.log" | head -1 | cut -d/ -f2) && [ -n "$tok" ] && break
+            sleep 1
+          done
+          [ -n "$tok" ] || { cat "$RUNNER_TEMP/maker.log"; exit 1; }
+          api=http://127.0.0.1:9000/$tok/api
+          sleep 4
+          state=$(curl -fsS "$api/state")
+          echo "$state" | python3 -c '
+          import json, sys
+          s = json.load(sys.stdin)
+          print("app", s.get("version"), "| disks error:", repr(s.get("disksErr")), "| release:", (s.get("release") or {}).get("tag"))
+          for d in s.get("disks") or []: print("  offers", d["id"], d.get("label"))'
+          disk=$(echo "$state" | python3 -c '
+          import json, os, sys
+          s = json.load(sys.stdin)
+          ids = [d["id"] for d in s.get("disks") or [] if d["id"] == os.environ["dev"]]
+          print(ids[0] if ids else "")')
+          [ -n "$disk" ] || { echo "FAIL: the stick ($dev) isn't offered"; exit 1; }
+          wait_job() {
+            for i in $(seq 1800); do
+              j=$(curl -fsS "$api/state" | python3 -c 'import json,sys; j=json.load(sys.stdin)["job"]; print(j["running"], j["ok"], j.get("phase",""), j.get("error",""), sep="|")')
+              case $j in False*) echo "$j"; return ;; esac
+              sleep 2
+            done
+            echo "False|False|timeout|"
+          }
+          part0=$(ls "$RUNNER_TEMP"/img/*.iso.part0 2>/dev/null || ls "$RUNNER_TEMP"/img/*.iso)
+          curl -fsS -X POST -H 'Content-Type: application/json' -d "{\"path\": \"$part0\"}" "$api/use" >/dev/null
+          r=$(wait_job); echo "image check: $r"; case $r in *"|True|"*) ;; *) exit 1 ;; esac
+          t0=$(date +%s)
+          curl -fsS -X POST -H 'Content-Type: application/json' -d "{\"disk\": \"$disk\"}" "$api/write" >/dev/null
+          r=$(wait_job); echo "write: $r ($(( $(date +%s) - t0 ))s)"; case $r in *"|True|"*) ;; *) cat "$RUNNER_TEMP/maker.log"; exit 1 ;; esac
+          mount | grep -c OLDSTICK && { echo "FAIL: the old stick is still mounted"; exit 1; } || true
+
+      - name: The stick holds the image, byte for byte
+        run: |
+          hdiutil detach "$dev" -force || true
+          cd "$RUNNER_TEMP/img"
+          iso=$(ls *.iso.part0 2>/dev/null | sed 's/\.part0$//' || true); [ -n "$iso" ] || iso=$(ls *.iso)
+          want=$(awk -v n="$iso" '$2==n || $2=="*"n {print $1}' SHA256SUMS)
+          size=$(cat $(ls "$iso".part* 2>/dev/null || echo "$iso") | wc -c | tr -d ' ')
+          got=$(head -c "$size" "$RUNNER_TEMP/stick.img" | shasum -a 256 | cut -c1-64)
+          echo "want $want"; echo "got  $got"
+          [ -n "$want" ] && [ "$want" = "$got" ] && echo "E2E-RESULT: PASS"
