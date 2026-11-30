@@ -572,26 +572,31 @@ fi
 unset LUKS_PW
 root_opts+=" rootflags=subvol=@"
 run arch-chroot "$MNT" mkinitcpio -P
-# --variables=yes: bootctl leaves the firmware's boot entries alone inside a chroot, so
-# without it there's no "Linux Boot Manager" entry at all (the disk then only starts
-# through the fallback loader, after any USB stick). If the firmware won't take it,
-# install without.
-if ! run arch-chroot "$MNT" bootctl --variables=yes install; then
-  log "bootctl couldn't write the firmware's boot entry; installing without it"
-  run arch-chroot "$MNT" bootctl install
+# The loader files only: inside a chroot bootctl can't tell which partition the ESP is
+# (no udev), and an entry it makes there points at a blank one (HD(0,GPT,0000...)),
+# which firmware skips: the disk then only starts through the fallback loader, after
+# any USB stick still plugged in.
+run arch-chroot "$MNT" bootctl --variables=no install
+# The firmware's boot entry, made here with the disk and partition named (efibootmgr
+# reads the partition table itself). Earlier "Linux Boot Manager" entries go first
+# (another install on this disk, or blank ones); the new one is put first in BootOrder.
+for e in $(arch-chroot "$MNT" efibootmgr 2>/dev/null | sed -n 's/^Boot\([0-9A-Fa-f]\{4\}\)\*\{0,1\} \(Fallback \)\{0,1\}Linux Boot Manager.*/\1/p'); do
+  arch-chroot "$MNT" efibootmgr -q -b "$e" -B 2>/dev/null || log "couldn't remove boot entry $e"
+done
+boot_entry=""
+if run arch-chroot "$MNT" efibootmgr -q --create --disk "$DISK" --part 1 \
+    --loader '\EFI\systemd\systemd-bootx64.efi' --label 'Linux Boot Manager'; then
+  boot_entry=$(arch-chroot "$MNT" efibootmgr 2>/dev/null | sed -n 's/^Boot\([0-9A-Fa-f]\{4\}\)\*\{0,1\} Linux Boot Manager.*/\1/p' | head -n 1)
+else
+  log "the firmware didn't take a boot entry; the disk starts through its fallback loader"
 fi
-# The next start goes to the new system even with the stick still in (many PCs boot a USB
-# stick before the internal disk, and that would be this installer again): the firmware's
-# BootNext, once, for the entry bootctl just made.
-boot_entry=$(arch-chroot "$MNT" efibootmgr 2>/dev/null | sed -n 's/^Boot\([0-9A-Fa-f]\{4\}\)\*\{0,1\} Linux Boot Manager.*/\1/p' | head -n 1)
+# And the next start goes to it even with the stick still in (BootNext, once).
 if [[ -n $boot_entry ]]; then
   if arch-chroot "$MNT" efibootmgr -q -n "$boot_entry" 2>/dev/null; then
-    ((TEST)) && echo "ARCHELON-TEST: boot entry $boot_entry, next start"
+    ((TEST)) && echo "ARCHELON-TEST: boot entry $boot_entry, next start: $(arch-chroot "$MNT" efibootmgr -v 2>/dev/null | grep -m1 "^Boot$boot_entry" | grep -o 'HD([^)]*)')"
   else
     log "couldn't set BootNext to $boot_entry"
   fi
-else
-  log "no Linux Boot Manager entry found for BootNext"
 fi
 ucode=""
 [[ -f $MNT/boot/intel-ucode.img ]] && ucode="initrd  /intel-ucode.img"
