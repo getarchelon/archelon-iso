@@ -60,11 +60,12 @@ source "$ARCHELON_ROOT/lib/ui.sh"
 UI_AUTO=$TEST
 
 clear
-setfont ter-124b 2>/dev/null || true
+# Terminus, the version with every symbol a console font can hold (√ and arrows too).
+setfont ter-v24b 2>/dev/null || setfont ter-124b 2>/dev/null || true
 banner
 printf '  %sWelcome.%s This installs Archelon on this computer, from this USB stick.\n\n' "$C_B" "$C_OFF"
 printf '  %sA few questions first; nothing on this computer changes until you confirm the disk\n' "$C_DIM"
-printf '  at the end. Ctrl+C stops at any time.%s\n' "$C_OFF"
+printf '  at the end. Ctrl+C stops at any time.%s\n\n' "$C_OFF"
 
 [[ -d /sys/firmware/efi ]] || die "this computer started the USB stick in BIOS mode; Archelon needs UEFI. Turn on UEFI boot in the firmware settings."
 

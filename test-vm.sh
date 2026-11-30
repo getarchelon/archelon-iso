@@ -15,8 +15,8 @@
 #
 # Harder conditions, each checked to have been handled with no one typing a command:
 #   CLOCK=2019-01-01  both VMs start with the clock that far behind (a flat CMOS battery):
-#                     the installer moves it up to the image's build time, the first boot
-#                     sets it from the network
+#                     online, network time sets it; offline (with OFFLINE=1), the installer
+#                     moves it up to the image's build time; the first boot syncs it
 #   NOKEYS=1          the live system's keyring setup (pacman-init.service) never runs:
 #                     the installer sets the package keys up itself
 #   OFFLINE=1         no network while installing (the first boot is online again)
@@ -72,7 +72,9 @@ echo "   VM ran $((SECONDS - start))s"
 grep -a "ARCHELON-TEST" install-serial.log || { echo "   no result; last lines:"; tail -30 install-serial.log; exit 1; }
 grep -aq "ARCHELON-TEST: installed" install-serial.log || exit 1
 if ((NOKEYS)); then grep -aq "ARCHELON-TEST: keyring set up by the installer" install-serial.log || { echo "   NOKEYS: the installer did not set the keys up"; exit 1; }; fi
-if [[ -n $CLOCK ]]; then grep -aq "ARCHELON-TEST: clock moved forward" install-serial.log || { echo "   CLOCK: the installer did not move the clock"; exit 1; }; fi
+# Online, network time sets the clock before the installer looks; offline, the installer
+# has to move it forward itself.
+if [[ -n $CLOCK ]] && ((OFFLINE)); then grep -aq "ARCHELON-TEST: clock moved forward" install-serial.log || { echo "   CLOCK: the installer did not move the clock"; exit 1; }; fi
 
 echo "== first boot and desktop (up to $MINUTES minutes)"
 keys() {   # type a string with sendkey
