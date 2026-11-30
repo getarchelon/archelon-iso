@@ -140,7 +140,8 @@ start=$SECONDS
       wait_screen 30 2560 90 && break
       echo "sendkey esc"; sleep 1; echo "sendkey esc"; sleep 2   # back to a fresh prompt
     done
-    sleep 15; shot desktop
+    sleep 2; shot desktop-first     # the first frame after logging in: Archelon, not stock
+    sleep 13; shot desktop
     echo "sendkey meta_l-spc"; sleep 4; shot launcher; echo "sendkey esc"; sleep 2
     # Each theme set from a terminal that then closes, so the desktop is clear; ends on
     # the default, crimson.
@@ -175,6 +176,24 @@ start=$SECONDS
     echo "sendkey esc"; sleep 1; echo "sendkey esc"; sleep 1; echo "sendkey esc"; sleep 2
     echo "sendkey meta_l-spc"; sleep 3; keys "theme oce"; sleep 2; shot spotlight-plugin-entry
     echo "sendkey esc"; sleep 2
+    # Settings (Archelon Settings), when this Archelon has it: each section, a sub-page,
+    # and a search. Opened from a terminal that then closes.
+    for sec in network bluetooth sound displays appearance desktop desktop/bar notifications input spotlight power lock security apps system; do
+      echo "sendkey meta_l-ret"; sleep 8; keys "dms ipc call archelonSettings open $sec; exit"; echo "sendkey ret"
+      sleep 5; shot "settings-${sec/\//-}"
+    done
+    keys "dark"; sleep 2; shot settings-search
+    echo "sendkey esc"; sleep 1; echo "sendkey esc"; sleep 2
+    # The control centre and notification centre, opened from a terminal that closes.
+    echo "sendkey meta_l-ret"; sleep 8; keys "dms ipc call control-center toggle; exit"; echo "sendkey ret"
+    sleep 4; shot control-center; echo "sendkey esc"; sleep 2
+    echo "sendkey meta_l-ret"; sleep 8; keys "notify-send Archelon hello; dms ipc call notifications toggle; exit"; echo "sendkey ret"
+    sleep 4; shot notification-center; echo "sendkey esc"; sleep 2
+    # The lock screen: locked, a wrong password, then the right one.
+    echo "sendkey meta_l-ret"; sleep 8; keys "dms ipc call lock lock; exit"; echo "sendkey ret"
+    sleep 5; shot lock
+    keys "wrongpass"; echo "sendkey ret"; sleep 4; shot lock-wrong
+    keys tester; echo "sendkey ret"; sleep 5; shot lock-unlocked
   fi
   sleep 2; echo quit
 } | qemu-system-x86_64 "${common[@]}" "${net[@]}" "${fw[@]}" -drive file=disk.qcow2,if=virtio \
