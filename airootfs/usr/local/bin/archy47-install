@@ -25,7 +25,16 @@ for s in 07-extras 20-packages 40-hardware; do
   source "$ARCHY47_ROOT/steps/$s.sh"
 done
 
-trap '((TEST)) && { echo "ARCHY47-TEST: failed"; tail -40 "$LOG"; }; spin_stop; echo; echo "  Install stopped. Details: $LOG"; echo "  Run archy47-install to try again."' ERR
+# A failed step stops the install with where to look. Only in the installer itself: a
+# command failing inside $(...) or <(...) is for its caller to handle (printing here
+# would land in the captured text, e.g. as entries in the disk list).
+stopped() {
+  [[ $BASHPID == "$$" ]] || return 0
+  ((${TEST:-0})) && { echo "ARCHY47-TEST: failed"; tail -40 "$LOG"; }
+  spin_stop
+  printf '\n  Install stopped. Details: %s\n  Run archy47-install to try again.\n' "$LOG" >&2
+}
+trap stopped ERR
 
 # Test mode, for automated VM tests only: boot option archy47.test=1 answers every
 # question with a default (first disk, user "tester", password "tester"), copies the
@@ -66,10 +75,15 @@ spin_stop
 
 # Disk: every whole disk except the USB stick itself.
 boot_dev=$(findmnt -no SOURCE /run/archiso/bootmnt 2>/dev/null || true)
-boot_disk=${boot_dev:+$(lsblk -no PKNAME "$boot_dev" 2>/dev/null | head -1)}
+boot_disk=""
+if [[ -n $boot_dev ]]; then
+  boot_disk=$(lsblk -no PKNAME "$boot_dev" 2>/dev/null | head -1 || true)
+  # Mounted as the whole stick (the image has a filesystem on the disk itself as well).
+  [[ -n $boot_disk ]] || boot_disk=$(lsblk -dno NAME "$boot_dev" 2>/dev/null || true)
+fi
 mapfile -t disks < <(lsblk -dpno NAME,TYPE,RO | awk '$2 == "disk" && $3 == 0 {print $1}' \
-  | grep -v -e '/dev/zram' -e '/dev/loop' ${boot_disk:+-e "/dev/$boot_disk\$"})
-((${#disks[@]})) || die "no disk found to install on"
+  | { grep -v -e '/dev/zram' -e '/dev/loop' ${boot_disk:+-e "/dev/$boot_disk\$"} || true; })
+((${#disks[@]})) || die "no disk to install on: this computer has no disk besides the USB stick"
 echo
 echo "  Disks:"
 for i in "${!disks[@]}"; do
