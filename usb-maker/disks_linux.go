@@ -120,3 +120,6 @@ func openDiskRead(d *Disk) (*os.File, error) {
 }
 
 func finishDisk(d *Disk) {}
+
+// syncDisk flushes what was written to the stick.
+func syncDisk(f *os.File) error { return f.Sync() }

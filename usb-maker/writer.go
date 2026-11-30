@@ -75,7 +75,13 @@ func helperMain(args []string) int {
 		if d.Size < *size {
 			return fail(fmt.Errorf("the stick holds %s; the image needs %s", humanSize(d.Size), humanSize(*size)))
 		}
-		openW = func() (blockDev, error) { return openDiskWrite(d) }
+		openW = func() (blockDev, error) {
+			f, err := openDiskWrite(d)
+			if err != nil {
+				return nil, err
+			}
+			return diskFile{f}, nil
+		}
 		openR = func() (*os.File, error) { return openDiskRead(d) }
 		report(Progress{Phase: "preparing", Total: *size})
 		if err := prepareDisk(d); err != nil {
@@ -118,6 +124,11 @@ type blockDev interface {
 	Sync() error
 	Close() error
 }
+
+// diskFile is the stick, opened for writing; its Sync is the platform's (syncDisk).
+type diskFile struct{ *os.File }
+
+func (f diskFile) Sync() error { return syncDisk(f.File) }
 
 func writeImage(parts []string, size int64, open func() (blockDev, error), progress func(int64)) (string, error) {
 	src, err := openImage(parts)

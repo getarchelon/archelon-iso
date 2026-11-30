@@ -53,7 +53,9 @@ jobs:
           dev=$(hdiutil attach -imagekey diskimage-class=CRawDiskImage -nomount "$RUNNER_TEMP/stick.img" | awk 'NR==1{print $1}')
           echo "dev=$dev" >> "$GITHUB_ENV"
           diskutil eraseDisk FAT32 OLDSTICK MBR "$dev"
-          echo hi > /Volumes/OLDSTICK/photos.txt
+          # Something on it, as on a used stick (macOS doesn't always mount it right away).
+          diskutil mount "${dev}s1" || true
+          if [ -d /Volumes/OLDSTICK ]; then echo hi > /Volumes/OLDSTICK/photos.txt; fi
           diskutil list "$dev"
 
       - name: Write it with the app

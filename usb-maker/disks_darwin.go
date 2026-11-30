@@ -1,12 +1,14 @@
 package main
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
 	"regexp"
 	"strconv"
 	"strings"
+	"syscall"
 )
 
 var (
@@ -14,7 +16,7 @@ var (
 	// For the end-to-end test on CI Macs only (no real stick there): an attached disk
 	// image stands in for one when ARCHY47_USB_MAKER_TEST_DISK_IMAGES=1.
 	imageLineRe = regexp.MustCompile(`(?m)^(/dev/disk\d+) \(disk image\):`)
-	bytesRe    = regexp.MustCompile(`\((\d+) Bytes\)`)
+	bytesRe     = regexp.MustCompile(`\((\d+) Bytes\)`)
 )
 
 func diskInfo(dev string) map[string]string {
@@ -83,3 +85,16 @@ func openDiskWrite(d *Disk) (*os.File, error) { return os.OpenFile(rawPath(d), o
 func openDiskRead(d *Disk) (*os.File, error)  { return os.Open(rawPath(d)) }
 
 func finishDisk(d *Disk) { _ = exec.Command("diskutil", "eject", d.ID).Run() }
+
+// syncDisk flushes what was written to the stick. Go's File.Sync on macOS is
+// F_FULLFSYNC, which raw devices refuse ("inappropriate ioctl for device"). Writes to
+// /dev/rdiskN aren't cached by macOS in the first place, so a plain fsync is enough,
+// and a raw device may refuse even that; ejecting the stick afterwards (finishDisk)
+// has it flush its own cache.
+func syncDisk(f *os.File) error {
+	if err := syscall.Fsync(int(f.Fd())); err != nil &&
+		!errors.Is(err, syscall.ENOTTY) && !errors.Is(err, syscall.ENOTSUP) && !errors.Is(err, syscall.ENODEV) {
+		return err
+	}
+	return nil
+}

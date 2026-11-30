@@ -65,3 +65,6 @@ func openDiskRead(d *Disk) (*os.File, error)  { return os.Open(physical(d)) }
 
 // Let Windows read the new partition table, so the stick shows up straight away.
 func finishDisk(d *Disk) { _ = powershell("Update-Disk -Number " + d.ID).Run() }
+
+// syncDisk flushes what was written to the stick.
+func syncDisk(f *os.File) error { return f.Sync() }
