@@ -150,6 +150,9 @@ func (a *App) check(img *Image) {
 	a.endJob(err)
 }
 
+// elevate runs the helper with administrator rights (a variable so tests can fake it).
+var elevate = runElevated
+
 func (a *App) write(img *Image, d Disk) {
 	prog := filepath.Join(os.TempDir(), fmt.Sprintf("archy47-usb-maker-%d.json", time.Now().UnixNano()))
 	defer os.Remove(prog)
@@ -164,7 +167,7 @@ func (a *App) write(img *Image, d Disk) {
 	a.mu.Unlock()
 
 	done := make(chan error, 1)
-	go func() { done <- runElevated(args) }()
+	go func() { done <- elevate(args) }()
 	var last Progress
 	poll := func() {
 		b, err := os.ReadFile(prog)
@@ -191,6 +194,11 @@ func (a *App) write(img *Image, d Disk) {
 				a.endJob(errors.New(last.Error))
 			case last.Finished:
 				a.endJob(nil)
+			case last.Phase != "":
+				// It got going, then stopped without saying why (it couldn't even report).
+				a.endJob(fmt.Errorf("writing stopped partway (%s of %s): the stick may have been pulled out, "+
+					"or the computer ran out of space for temporary files. Try again, or use another stick",
+					humanSize(last.Done), humanSize(img.Size)))
 			case err != nil:
 				a.endJob(errors.New("writing didn't start: the password or permission prompt was closed, or the helper failed (" + err.Error() + ")"))
 			default:

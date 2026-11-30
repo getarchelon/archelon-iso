@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -59,5 +60,53 @@ func TestWriteNeedsAnImageFirst(t *testing.T) {
 	json.NewDecoder(resp.Body).Decode(&body)
 	if resp.StatusCode != 400 || !strings.Contains(body["error"], "image first") {
 		t.Fatalf("status %d, %v", resp.StatusCode, body)
+	}
+}
+
+// What the page says when the elevated writer ends: cancelled at the password prompt,
+// cut off partway, or finished.
+func TestWriteOutcomes(t *testing.T) {
+	img := &Image{Name: "archy47-0.1.0-2026.11.29-x86_64.iso", Size: 3_000_000_000}
+	progressArg := func(args []string) string {
+		for i, a := range args {
+			if a == "--progress" {
+				return args[i+1]
+			}
+		}
+		t.Fatal("no --progress")
+		return ""
+	}
+	cases := []struct {
+		name   string
+		helper func(prog string) error
+		want   string
+	}{
+		{"password prompt closed", func(string) error { return errors.New("exit status 126") }, "didn't start"},
+		{"cut off partway", func(prog string) error {
+			writeProgress(prog, Progress{Phase: "writing", Done: 1_200_000_000, Total: img.Size})
+			return errors.New("exit status 1")
+		}, "stopped partway (1.2 GB of 3.0 GB)"},
+		{"helper reported why", func(prog string) error {
+			writeProgress(prog, Progress{Phase: "done", Error: "what's on the stick doesn't match", Finished: true})
+			return errors.New("exit status 1")
+		}, "doesn't match"},
+		{"finished", func(prog string) error {
+			writeProgress(prog, Progress{Phase: "done", Done: img.Size, Total: img.Size, Finished: true})
+			return nil
+		}, ""},
+	}
+	defer func(old func([]string) error) { elevate = old }(elevate)
+	for _, c := range cases {
+		elevate = func(args []string) error { return c.helper(progressArg(args)) }
+		a := &App{}
+		a.startJob("write", img.Size)
+		a.write(img, Disk{ID: "/dev/sdz", Label: "Test stick"})
+		if c.want == "" {
+			if !a.job.OK || a.job.Error != "" {
+				t.Errorf("%s: job %+v", c.name, a.job)
+			}
+		} else if a.job.OK || !strings.Contains(a.job.Error, c.want) {
+			t.Errorf("%s: error %q, want it to say %q", c.name, a.job.Error, c.want)
+		}
 	}
 }
