@@ -8,7 +8,8 @@
 # 2. First boot: logs in on the console; Archy47 finishes setting up (unattended in test
 #    mode), reports to the serial port and restarts.
 # 3. Desktop: logs in at the login screen and saves screenshots of the fresh desktop,
-#    the launcher, four colour themes and tiled terminals (vm/shot-*.png).
+#    the launcher, four colour themes, tiled terminals, the Super ring (and its spaces)
+#    and the Spotlight browsing apps and answering (vm/shot-*.png).
 # Exits non-zero if the install or the first-boot setup fails.
 # The container script is single-quoted on purpose: it expands inside the container.
 # shellcheck disable=SC2016
@@ -112,6 +113,23 @@ start=$SECONDS
     echo "sendkey meta_l-ret"; sleep 9; keys btop; echo "sendkey ret"; sleep 3
     echo "sendkey meta_l-ret"; sleep 9; keys "ls -la /usr/share/archy47"; echo "sendkey ret"
     sleep 8; shot windows
+    # A second space with a window, then Home (Super + D) for the rest.
+    echo "sendkey meta_l-2"; sleep 3
+    echo "sendkey meta_l-ret"; sleep 9; keys fastfetch; echo "sendkey ret"; sleep 3
+    echo "sendkey meta_l-d"; sleep 4
+    # The Super ring: hold Super on its own (QEMU holds it for the given ms) and it opens
+    # at the pointer. Then again, pointing at "spaces" and out to the circle of a space.
+    echo "mouse_move -2000 -2000"; sleep 1; echo "mouse_move 900 560"; sleep 1
+    echo "sendkey meta_l 2600"; sleep 1.6; shot ring; sleep 2
+    echo "sendkey meta_l 5000"; sleep 1.0
+    echo "mouse_move 30 -45"; sleep 0.4; echo "mouse_move 30 -45"; sleep 0.6; shot ring-slice
+    echo "mouse_move 40 -60"; sleep 0.4; echo "mouse_move 40 -60"; sleep 0.9; shot ring-spaces
+    sleep 4; echo "sendkey meta_l-d"; sleep 4
+    # The all-in-one search: browse apps by use (the "apps " chip), then an answer.
+    echo "sendkey meta_l-spc"; sleep 3; keys "apps "; sleep 2; shot spotlight-apps
+    echo "sendkey esc"; sleep 1; echo "sendkey esc"; sleep 2
+    echo "sendkey meta_l-spc"; sleep 3; keys "5 km in miles"; sleep 2; shot spotlight-answer
+    echo "sendkey esc"; sleep 2
   fi
   sleep 2; echo quit
 } | qemu-system-x86_64 "${common[@]}" "${fw[@]}" -drive file=disk.qcow2,if=virtio \
