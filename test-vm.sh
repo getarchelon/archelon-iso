@@ -15,8 +15,8 @@
 #
 # Harder conditions, each checked to have been handled with no one typing a command:
 #   CLOCK=2019-01-01  both VMs start with the clock that far behind (a flat CMOS battery):
-#                     online, network time sets it; offline (with OFFLINE=1), the installer
-#                     moves it up to the image's build time; the first boot syncs it
+#                     every package signature must still check out (network time, systemd's
+#                     own floor, or the installer's guard sets it right); the first boot syncs it
 #   NOKEYS=1          the live system's keyring setup (pacman-init.service) never runs:
 #                     the installer sets the package keys up itself
 #   OFFLINE=1         no network while installing (the first boot is online again)
@@ -73,9 +73,15 @@ grep -a "ARCHELON-TEST" install-serial.log || { echo "   no result; last lines:"
 grep -aq "ARCHELON-TEST: installed" install-serial.log || exit 1
 grep -aq "ARCHELON-TEST: boot entry" install-serial.log || { echo "   no firmware boot entry (Linux Boot Manager, BootNext)"; exit 1; }
 if ((NOKEYS)); then grep -aq "ARCHELON-TEST: keyring set up by the installer" install-serial.log || { echo "   NOKEYS: the installer did not set the keys up"; exit 1; }; fi
-# Online, network time sets the clock before the installer looks; offline, the installer
-# has to move it forward itself.
-if [[ -n $CLOCK ]] && ((OFFLINE)); then grep -aq "ARCHELON-TEST: clock moved forward" install-serial.log || { echo "   CLOCK: the installer did not move the clock"; exit 1; }; fi
+# CLOCK: every package signature was checked while the machine clock said $CLOCK; the
+# install getting this far is the proof it was handled. Who moved it is only reported:
+# network time (online), systemd at boot (it never runs behind its own build date), or
+# the installer guard against the image build time.
+if [[ -n $CLOCK ]]; then
+  grep -aq "ARCHELON-TEST: clock moved forward" install-serial.log \
+    && echo "   CLOCK: the installer moved the clock forward" \
+    || echo "   CLOCK: already set right before the installer looked (network time or systemd)"
+fi
 
 echo "== first boot and desktop (up to $MINUTES minutes)"
 keys() {   # type a string with sendkey
