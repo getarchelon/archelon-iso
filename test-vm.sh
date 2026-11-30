@@ -71,7 +71,12 @@ timeout 1800 qemu-system-x86_64 "${common[@]}" "${install_net[@]}" "${fw[@]}" \
 echo "   VM ran $((SECONDS - start))s"
 grep -a "ARCHELON-TEST" install-serial.log || { echo "   no result; last lines:"; tail -30 install-serial.log; exit 1; }
 grep -aq "ARCHELON-TEST: installed" install-serial.log || exit 1
-grep -aq "ARCHELON-TEST: boot entry" install-serial.log || { echo "   no firmware boot entry (Linux Boot Manager, BootNext)"; exit 1; }
+# A firmware boot entry for the new system, set to start next, naming a real partition
+# (one made inside the chroot by bootctl names a blank one, and firmware skips it).
+entry=$(grep -a "ARCHELON-TEST: boot entry" install-serial.log || true)
+[[ -n $entry ]] || { echo "   no firmware boot entry (Linux Boot Manager, BootNext)"; exit 1; }
+[[ $entry == *"HD(1,GPT,"* && $entry != *00000000-0000-0000-0000-000000000000* ]] \
+  || { echo "   the boot entry names no real partition: $entry"; exit 1; }
 if ((NOKEYS)); then grep -aq "ARCHELON-TEST: keyring set up by the installer" install-serial.log || { echo "   NOKEYS: the installer did not set the keys up"; exit 1; }; fi
 # CLOCK: every package signature was checked while the machine clock said $CLOCK; the
 # install getting this far is the proof it was handled. Who moved it is only reported:
