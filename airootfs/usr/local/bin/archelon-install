@@ -5,7 +5,7 @@
 # installs Archelon (encrypted with LUKS2 unless you say no, on btrfs with snapshots)
 # from the packages on this USB stick, with no internet needed. On first login the
 # Archelon installer finishes the per-user setup (and adds extras if you're online).
-# ask() sets its variable with printf -v (SC2154); the colour and FANCY variables are
+# ui_choose and friends set their variables with printf -v (SC2154); the colour and FANCY variables are
 # read by Archelon's lib/common.sh (SC2034); the zoneinfo listing is fixed names (SC2012).
 # shellcheck disable=SC2154,SC2034,SC2012
 set -Eeuo pipefail
@@ -50,34 +50,53 @@ if ((TEST)); then
   FANCY=0 C_ACC='' C_OK='' C_WARN='' C_ERR='' C_DIM='' C_B='' C_OFF='' CLR=''
 fi
 
-ask() {   # ask VAR "question" [default]
-  local __v=$1 q=$2 d=${3:-} a
-  if ((TEST)); then
-    case $__v in USER_NAME) d=tester ;; ans) d=${DISK##*/} ;; esac
-    printf '  %s: %s\n' "$q" "$d"; printf -v "$__v" '%s' "$d"; return 0
-  fi
-  if [[ -n $d ]]; then
-    read -r -p "  $q [$d]: " a </dev/tty || true
-  else
-    read -r -p "  $q: " a </dev/tty || true
-  fi
-  printf -v "$__v" '%s' "${a:-$d}"
-}
+# Questions with Archelon's widgets (lib/ui.sh) and its Wi-Fi picker (lib/wifi.sh). In
+# test mode every question takes its default.
+[[ -f $ARCHELON_ROOT/lib/ui.sh ]] || { echo "This image's Archelon is too old for this installer (no lib/ui.sh)." >&2; exit 1; }
+# shellcheck source=/dev/null
+source "$ARCHELON_ROOT/lib/ui.sh"
+# shellcheck source=/dev/null
+[[ -f $ARCHELON_ROOT/lib/wifi.sh ]] && source "$ARCHELON_ROOT/lib/wifi.sh"
+UI_AUTO=$TEST
 
 clear
 setfont ter-124b 2>/dev/null || true
 banner
-printf '  %sWelcome.%s This installs Archelon on this computer, from this USB stick.\n' "$C_B" "$C_OFF"
-printf '  No internet needed. Press Ctrl+C at any question to stop; nothing changes until\n'
-printf '  you confirm the disk.\n\n'
+printf '  %sWelcome.%s This installs Archelon on this computer, from this USB stick.\n\n' "$C_B" "$C_OFF"
+printf '  %sA few questions first; nothing on this computer changes until you confirm the disk\n' "$C_DIM"
+printf '  at the end. Ctrl+C stops at any time.%s\n' "$C_OFF"
 
 [[ -d /sys/firmware/efi ]] || die "this computer started the USB stick in BIOS mode; Archelon needs UEFI. Turn on UEFI boot in the firmware settings."
 
-# ---------------------------------------------------------------- questions
-step "Your choices"
-spin_stop
+# ---------------------------------------------------------------- internet
+# Not needed: every package is on the stick. Online, the first login also adds the
+# extras and AI tools and the newest updates straight away; the Wi-Fi network chosen
+# here is carried over to the installed system.
+# The clock-independent check from lib/common.sh (an https page alone fails when the
+# clock is far off).
+online() { if declare -F net_online >/dev/null; then net_online; else curl -fsS --max-time 6 -o /dev/null https://archlinux.org 2>/dev/null; fi; }
+step "Internet"
+ONLINE=0 WIFI_NAME=""
+if has_cmd nmcli; then
+  for _ in $(seq 15); do systemctl is-active --quiet NetworkManager.service && break; sleep 1; done
+  nm-online -q -t 10 2>/dev/null || true   # a cable connects by itself within a few seconds
+fi
+if online; then
+  ONLINE=1
+  ok "connected"
+elif ((!TEST)) && declare -F wifi_pick >/dev/null \
+  && wifi_pick "${C_B}Connect to Wi-Fi?${C_OFF} Optional: online, your first login sets up everything at once. ${C_DIM}Esc installs offline.${C_OFF}"; then
+  spin_start "$(title_fmt "$STEP_TITLE")  ${C_DIM}checking the connection$C_OFF"
+  for _ in 1 2 3 4 5; do online && { ONLINE=1; break; }; sleep 2; done
+  WIFI_NAME=$(nmcli -t -f NAME,TYPE connection show --active 2>/dev/null | awk -F: '$2 ~ /wireless/ {print $1; exit}')
+  if ((ONLINE)); then ok "online, Wi-Fi: $WIFI_NAME"
+  else ok "Wi-Fi connected but no internet: installing offline"; fi
+else
+  ok "offline: your first login finishes the rest once you're connected"
+fi
 
-# Disk: every whole disk except the USB stick itself.
+# ---------------------------------------------------------------- questions
+# Every whole disk except the USB stick itself.
 boot_dev=$(findmnt -no SOURCE /run/archiso/bootmnt 2>/dev/null || true)
 boot_disk=""
 if [[ -n $boot_dev ]]; then
@@ -88,100 +107,179 @@ fi
 mapfile -t disks < <(lsblk -dpno NAME,TYPE,RO | awk '$2 == "disk" && $3 == 0 {print $1}' \
   | { grep -v -e '/dev/zram' -e '/dev/loop' ${boot_disk:+-e "/dev/$boot_disk\$"} || true; })
 ((${#disks[@]})) || die "no disk to install on: this computer has no disk besides the USB stick"
-echo
-echo "  Disks:"
-for i in "${!disks[@]}"; do
-  printf '    %d) %-14s %8s  %s\n' $((i + 1)) "${disks[$i]}" "$(lsblk -dno SIZE "${disks[$i]}")" \
-    "$(lsblk -dno MODEL "${disks[$i]}" | sed 's/  */ /g')"
+# Archelon needs 30 GB: smaller disks aren't offered at all.
+small=()
+for d in "${disks[@]}"; do
+  (($(lsblk -bdno SIZE "$d") >= 30 * 1024 ** 3)) || small+=("$d")
 done
-echo
-while :; do
-  ask n "Install on which disk (number)" 1
-  [[ $n =~ ^[0-9]+$ ]] && ((n >= 1 && n <= ${#disks[@]})) && break
-  echo "  Type a number from the list."
-done
-DISK=${disks[$((n - 1))]}
-(($(lsblk -bdno SIZE "$DISK") >= 30 * 1024 ** 3)) || die "$DISK is smaller than 30 GB"
+if ((${#small[@]})); then
+  mapfile -t disks < <(printf '%s\n' "${disks[@]}" | grep -vxF -f <(printf '%s\n' "${small[@]}") || true)
+fi
+((${#disks[@]})) || die "no disk big enough: Archelon needs at least 30 GB (found: $(for d in "${small[@]}"; do printf '%s %s  ' "${d#/dev/}" "$(lsblk -dno SIZE "$d" | tr -d ' ')"; done))"
 
-while :; do
-  ask KEYMAP "Keyboard layout (us, uk, de, fr, es, ...)" us
-  loadkeys "$KEYMAP" 2>/dev/null && break
-  echo "  Unknown layout. Examples: us, uk, de, fr, es, it, se, dvorak."
-done
+disk_desc() { printf '%s · %s' "$(lsblk -dno SIZE "$1" | tr -d ' ')" "$(lsblk -dno MODEL "$1" | sed 's/  */ /g; s/ *$//')"; }
+q_disk() {
+  local items=() d i=0
+  for d in "${disks[@]}"; do items+=("${d#/dev/}"$'\t'"$(disk_desc "$d")"); done
+  for d in "${!disks[@]}"; do [[ ${disks[d]} = "${DISK:-}" ]] && i=$d; done
+  ui_choose i "Install on" "$i" "${items[@]}"
+  DISK=${disks[i]}
+}
 
-guess_tz=UTC
-while :; do
-  ask TZ_NAME "Time zone (like Europe/London, America/New_York)" "$guess_tz"
-  [[ -f /usr/share/zoneinfo/$TZ_NAME && $TZ_NAME != */ ]] && break
-  echo "  Not a time zone. Regions: $(cd /usr/share/zoneinfo && ls -d Africa America Asia Atlantic Australia Europe Pacific | tr '\n' ' ')"
-done
+# Keyboard layouts: the usual ones first, by name, then every other one.
+q_keymap() {
+  local -A names=([us]="English (US)" [uk]="English (UK)" [de]="German" [de-latin1]="German, with dead keys"
+    [fr]="French" [fr-latin1]="French (latin1)" [es]="Spanish" [it]="Italian" [pt-latin1]="Portuguese"
+    [br-abnt2]="Portuguese (Brazil)" [sv-latin1]="Swedish" [no-latin1]="Norwegian" [dk-latin1]="Danish"
+    [fi]="Finnish" [nl]="Dutch" [be-latin1]="Belgian" [ch-de_nodeadkeys]="Swiss German"
+    [pl]="Polish" [cz-qwertz]="Czech" [hu]="Hungarian" [ru]="Russian" [ua-utf]="Ukrainian"
+    [tr_q-latin5]="Turkish" [gr]="Greek" [jp106]="Japanese" [la-latin1]="Latin American"
+    [dvorak]="Dvorak" [colemak]="Colemak")
+  local first=(us uk de fr es it pt-latin1 br-abnt2 sv-latin1 no-latin1 dk-latin1 "fi" nl be-latin1
+    ch-de_nodeadkeys pl cz-qwertz hu ru ua-utf tr_q-latin5 gr jp106 la-latin1 dvorak colemak)
+  local all=() items=() k i=0 def=0
+  mapfile -t all < <(localectl list-keymaps 2>/dev/null \
+    || find /usr/share/kbd/keymaps -name '*.map.gz' -printf '%f\n' | sed 's/\.map\.gz$//' | sort)
+  local -A have=() seen=()
+  for k in "${all[@]}"; do have[$k]=1; done
+  KEYMAPS=()
+  for k in "${first[@]}"; do [[ -n ${have[$k]:-} ]] && { KEYMAPS+=("$k"); seen[$k]=1; }; done
+  for k in "${all[@]}"; do [[ -z ${seen[$k]:-} ]] && KEYMAPS+=("$k"); done
+  for k in "${KEYMAPS[@]}"; do
+    items+=("$k"$'\t'"${names[$k]:-}")
+    [[ $k = "${KEYMAP:-us}" ]] && def=$i
+    i=$((i + 1))
+  done
+  ui_choose i "Keyboard" "$def" "${items[@]}"
+  KEYMAP=${KEYMAPS[i]}
+  loadkeys "$KEYMAP" 2>/dev/null || true   # type the rest of the answers with it
+}
 
-case $TZ_NAME in
-  Europe/London|Europe/Dublin) LOCALE=en_GB.UTF-8 ;;
-  Australia/*) LOCALE=en_AU.UTF-8 ;;
-  America/Toronto|America/Vancouver) LOCALE=en_CA.UTF-8 ;;
-  *) LOCALE=en_US.UTF-8 ;;
-esac
-ask LOCALE "Language and formats" "$LOCALE"
-grep -q "^#\?${LOCALE//./\\.} " /etc/locale.gen || { warn "unknown locale $LOCALE, using en_US.UTF-8"; LOCALE=en_US.UTF-8; }
+q_timezone() {
+  local zones=() z i=0 def=0
+  mapfile -t zones < <(timedatectl list-timezones 2>/dev/null)
+  ((${#zones[@]})) || mapfile -t zones < <(cd /usr/share/zoneinfo && find . -type f -path './*/*' | sed 's|^\./||' | grep -v -e '^posix/' -e '^right/' | sort)
+  for z in "${zones[@]}"; do [[ $z = "${TZ_NAME:-UTC}" ]] && def=$i; i=$((i + 1)); done
+  ui_choose i "Time zone" "$def" "${zones[@]}"
+  TZ_NAME=${zones[i]}
+}
 
-while :; do
-  ask USER_NAME "Your user name (lower case, like alex)"
-  [[ $USER_NAME =~ ^[a-z_][a-z0-9_-]{0,31}$ && $USER_NAME != root ]] && break
-  echo "  Lower-case letters, digits, - and _ only, starting with a letter."
-done
-ask FULL_NAME "Your full name (optional)" ""
+q_locale() {
+  local locs=() l i=0 def=0 want=${LOCALE:-}
+  if [[ -z $want ]]; then
+    case $TZ_NAME in
+      Europe/London|Europe/Dublin) want=en_GB.UTF-8 ;;
+      Australia/*) want=en_AU.UTF-8 ;;
+      America/Toronto|America/Vancouver) want=en_CA.UTF-8 ;;
+      *) want=en_US.UTF-8 ;;
+    esac
+  fi
+  # Every UTF-8 locale: en_GB.UTF-8, and the ones named without it (hi_IN, ca_ES@valencia).
+  mapfile -t locs < <(sed -n 's/^#\?\([^ #]\+\) UTF-8 *$/\1/p' /etc/locale.gen | sort -u)
+  for l in "${locs[@]}"; do [[ $l = "$want" ]] && def=$i; i=$((i + 1)); done
+  ui_choose i "Language and formats" "$def" "${locs[@]}"
+  LOCALE=${locs[i]}
+}
 
-while ((TEST)); do PW1=tester PW2=tester; break; done
-while ((!TEST)); do
-  read -r -s -p "  Password: " PW1 </dev/tty; echo
-  read -r -s -p "  Password again: " PW2 </dev/tty; echo
-  [[ -n $PW1 && $PW1 == "$PW2" ]] && break
-  [[ -z $PW1 ]] && echo "  The password can't be empty." || echo "  They don't match, try again."
-done
-
-ask HOST "Computer name" archelon
-[[ $HOST =~ ^[a-zA-Z0-9][a-zA-Z0-9-]{0,62}$ ]] || HOST=archelon
+good_user() { [[ $1 =~ ^[a-z_][a-z0-9_-]{0,31}$ && $1 != root ]]; }
+good_host() { [[ $1 =~ ^[a-zA-Z0-9][a-zA-Z0-9-]{0,62}$ ]]; }
+q_account() {
+  if ((TEST)); then USER_NAME=tester FULL_NAME=""; ui_done "User name" tester; return 0; fi
+  ui_input USER_NAME "User name" "${USER_NAME:-}" good_user "Lower-case letters, digits, - and _, starting with a letter (like alex)."
+  ui_input FULL_NAME "Full name" "${FULL_NAME:-}"
+}
+q_password() {
+  if ((TEST)); then PW1=tester; ui_done "Password" set; return 0; fi
+  ui_password PW1 "Password"
+  # The disk keeps the login password if it was chosen to.
+  ((${SAME_PW:-1})) && LUKS_PW=$PW1
+  return 0
+}
+q_host() { ui_input HOST "Computer name" "${HOST:-archelon}" good_host "Letters, digits and -, like archelon or kierans-laptop."; }
 
 # Disk encryption: on unless you say no. Without it, anyone with the laptop can read
 # everything on it. The password is asked at every power-on, on the boot splash (a
 # Bluetooth keyboard doesn't work there yet; use the built-in or a USB one).
-ENCRYPT=1 LUKS_PW=""
-if ((TEST)); then
-  LUKS_PW=tester
-else
-  echo
-  echo "  Encrypting the disk keeps everything on it unreadable without a password, which"
-  echo "  you type each time the computer starts. Recommended, especially on a laptop."
-  ask enc "Encrypt the disk? (Y/n)" Y
-  [[ $enc = [nN]* ]] && ENCRYPT=0
-  if ((ENCRYPT)); then
-    ask same "Use your login password for the disk too? (Y/n)" Y
-    if [[ $same != [nN]* ]]; then
-      LUKS_PW=$PW1
-    else
-      while :; do
-        read -r -s -p "  Disk password: " LUKS_PW </dev/tty; echo
-        read -r -s -p "  Disk password again: " pw2 </dev/tty; echo
-        [[ -n $LUKS_PW && $LUKS_PW == "$pw2" ]] && break
-        [[ -z $LUKS_PW ]] && echo "  The password can't be empty." || echo "  They don't match, try again."
-      done
-      unset pw2
-    fi
-    ((${#LUKS_PW} >= 8)) || warn "a short disk password is easy to guess; consider 8 characters or more"
+q_encrypt() {
+  if ((TEST)); then ENCRYPT=1 SAME_PW=1 LUKS_PW=tester; ui_done "Encrypt the disk" Yes; return 0; fi
+  printf '     %sEncryption keeps everything on the disk unreadable without a password, typed\n' "$C_DIM"
+  printf '     each time the computer starts. Recommended, especially on a laptop.%s\n' "$C_OFF"
+  ui_yesno ENCRYPT "Encrypt the disk" "${ENCRYPT:-1}"
+  LUKS_PW="" SAME_PW=0
+  ((ENCRYPT)) || return 0
+  ui_yesno SAME_PW "Same password at start" 1
+  if ((SAME_PW)); then
+    LUKS_PW=$PW1
+  else
+    ui_password LUKS_PW "Disk password"
   fi
-fi
+  ((${#LUKS_PW} >= 8)) || warn "a short disk password is easy to guess; 8 characters or more is better"
+  return 0
+}
 
-echo
-printf '  %sEverything on %s will be erased:%s\n\n' "$C_B" "$DISK" "$C_OFF"
-lsblk -o NAME,SIZE,FSTYPE,LABEL "$DISK" | sed 's/^/    /'
-echo
-ask ans "Type ${DISK##*/} to erase it and install Archelon" ""
+step "Your choices"
+spin_stop
+STEP_OPEN=0
+q_disk
+q_keymap
+q_timezone
+q_locale
+q_account
+q_password
+q_host
+q_encrypt
+
+# ---------------------------------------------------------------- review
+# Everything on one screen; change any answer, then install.
+review_line() { printf '     %s%d%s  %s  %s\n' "$C_DIM" "$1" "$C_OFF" "$(title_fmt "$2")" "$3"; }
+while :; do
+  printf '\n  %sReady to install%s\n\n' "$C_B" "$C_OFF"
+  review_line 1 "Disk" "${DISK#/dev/}  ${C_DIM}$(disk_desc "$DISK"), ${C_WARN}erased${C_OFF}"
+  review_line 2 "Keyboard" "$KEYMAP"
+  review_line 3 "Time zone" "$TZ_NAME"
+  review_line 4 "Language" "$LOCALE"
+  review_line 5 "Account" "$USER_NAME${FULL_NAME:+  ${C_DIM}$FULL_NAME$C_OFF}"
+  review_line 6 "Password" "set"
+  review_line 7 "Computer name" "$HOST"
+  if ((ENCRYPT)); then
+    review_line 8 "Encryption" "on, $( ((SAME_PW)) && echo "your login password" || echo "its own password")"
+  else
+    review_line 8 "Encryption" "${C_WARN}off${C_OFF}"
+  fi
+  printf '        %s  %s\n\n' "$(title_fmt "Internet")" \
+    "$( ((ONLINE)) && echo "online${WIFI_NAME:+, Wi-Fi $WIFI_NAME (kept on the new system)}" || echo "${C_DIM}offline${C_OFF}")"
+  ui_choose go "Next" 0 "Install Archelon"$'\t'"erases ${DISK#/dev/}" "Change an answer"
+  ((go == 0)) && break
+  ui_choose which "Change" 0 Disk Keyboard "Time zone" Language Account Password "Computer name" Encryption
+  case $which in
+    0) q_disk ;; 1) q_keymap ;; 2) q_timezone ;; 3) q_locale ;; 4) q_account ;;
+    5) q_password ;; 6) q_host ;; 7) q_encrypt ;;
+  esac
+done
+
+# The last word: the disk's name, typed.
+printf '\n  %sEverything on %s will be erased:%s\n\n' "$C_B" "$DISK" "$C_OFF"
+lsblk -o NAME,SIZE,FSTYPE,LABEL "$DISK" | sed 's/^/     /'
+printf '\n'
+if ((TEST)); then
+  ans=${DISK##*/}
+else
+  read -r -p "$(printf '  %s?%s  Type %s%s%s to erase it and install: ' "$C_ACC" "$C_OFF" "$C_B" "${DISK##*/}" "$C_OFF")" ans </dev/tty || true
+fi
 [[ ${ans#/dev/} == "${DISK##*/}" ]] || die "not confirmed; nothing was changed"
+printf '\n  %sInstalling.%s %sAbout 5 to 10 minutes; you can leave it running.%s\n' "$C_B" "$C_OFF" "$C_DIM" "$C_OFF"
 START=$SECONDS
 
+# The install itself: six stages, each saying how far along it is.
+STAGES=6 STAGE=0
+stage() {
+  STAGE=$((STAGE + 1))
+  step "$1"
+  spin_text "$(title_fmt "$1")  ${C_DIM}step $STAGE of $STAGES$C_OFF"
+}
+
 # ---------------------------------------------------------------- disk
-step "Disk"
+stage "Disk"
 for p in $(lsblk -lnpo NAME "$DISK" | tail -n +2); do umount -q "$p" 2>/dev/null || true; swapoff "$p" 2>/dev/null || true; done
 run wipefs -af "$DISK"
 run sgdisk --zap-all "$DISK"
@@ -217,7 +315,7 @@ mount -o fmask=0077,dmask=0077 "$ESP" "$MNT/boot"
 ok "$(lsblk -dno SIZE "$DISK" | tr -d ' ') · 1 GB boot, the rest for Archelon ($( ((ENCRYPT)) && echo "encrypted, " )btrfs)"
 
 # ---------------------------------------------------------------- packages
-step "Archelon"
+stage "Archelon"
 detect_gpus
 NVIDIA_DRIVER=""
 ((${#NVIDIA_GPUS[@]})) && NVIDIA_DRIVER=$(nvidia_driver)
@@ -255,15 +353,68 @@ for p in "${PKGS[@]}"; do
   if grep -qxF "$p" <<<"$available"; then keep+=("$p"); else log "not on the USB stick, skipped: $p"; fi
 done
 mapfile -t keep < <(printf '%s\n' "${keep[@]}" | awk '!seen[$0]++')
+# Every package is checked against the Arch keyring. The live system sets that up at boot
+# (pacman-init.service), but it may still be running, or have failed or never run: give
+# it a moment, then set the keyring up here if it isn't ready, instead of failing on the
+# first signature.
 spin_text "$(title_fmt "$STEP_TITLE")  ${C_DIM}waiting for the package keys$C_OFF"
-for _ in $(seq 60); do systemctl is-active --quiet pacman-init.service && break; sleep 1; done
+# Signatures carry dates. A clock behind the packages (a flat CMOS battery, a fresh
+# board) makes them all look like they're from the future and pacman refuses every one,
+# offline with no way to set it right. The image knows when it was built, after every
+# package on it was signed: never run behind that. Online, network time sets it exactly.
+if ((ONLINE)); then timedatectl set-ntp true 2>/dev/null || true; fi
+if [[ -f /opt/archelon/build-time ]]; then
+  built=$(< /opt/archelon/build-time)
+  if [[ $built =~ ^[0-9]+$ ]] && (($(date +%s) < built)); then
+    log "clock $(date -u) is behind the image ($(date -u -d "@$built")); moving it forward"
+    date -s "@$built" >/dev/null && hwclock --systohc 2>/dev/null || true
+  fi
+fi
+keyring_ready() {   # the whole listing first: grep -q ending early would fail gpg under pipefail
+  local keys
+  keys=$(gpg --homedir /etc/pacman.d/gnupg --batch --no-permission-warning --list-keys 2>/dev/null) || true
+  grep -qE '^uid +\[ *(full|ultimate) *\].*@master-key\.archlinux\.org' <<<"$keys"
+}
+# Up to two minutes while it's still at work (--populate signs the master keys before it
+# sets their trust; a keyring checked half way would fail the first package).
+for _ in $(seq 120); do
+  [[ $(systemctl show -p ActiveState --value pacman-init.service 2>/dev/null) = activating ]] || break
+  sleep 1
+done
+if ! keyring_ready; then
+  log "pacman-init.service: $(systemctl is-active pacman-init.service 2>&1); setting the keyring up here"
+  spin_text "$(title_fmt "$STEP_TITLE")  ${C_DIM}setting up the package keys$C_OFF"
+  systemctl stop pacman-init.service 2>/dev/null || true
+  # Bounded, so a gpg-agent that hangs can't hang the install.
+  run timeout 300 pacman-key --init || log "pacman-key --init failed"
+  run timeout 300 pacman-key --populate archlinux || log "pacman-key --populate failed"
+  keyring_ready || { log "keyring still not ready after pacman-key --init/--populate"; false; }
+fi
 spin_text "$(title_fmt "$STEP_TITLE")  ${C_DIM}installing ${#keep[@]} packages$C_OFF"
 # -c: read packages straight from the stick instead of copying them to the disk first.
-run pacstrap -C "$conf" -K -c "$MNT" "${keep[@]}"
+# Its output goes to the log; the status line shows a bar of the packages installed.
+log "\$ pacstrap -C $conf -K -c $MNT ${keep[*]}"
+pkg_total=0 pkg_done=0 pkg_status=1
+while IFS= read -r line; do
+  case $line in
+    "pacstrap-exit "*) pkg_status=${line#pacstrap-exit }; continue ;;
+    "") continue ;;
+  esac
+  printf '%s\n' "$line" >>"$LOG"
+  case $line in
+    Packages\ \(*\)*) pkg_total=${line#Packages (}; pkg_total=${pkg_total%%)*} ;;
+    installing\ *|upgrading\ *|reinstalling\ *)
+      pkg_done=$((pkg_done + 1))
+      ((pkg_total)) && progress "$pkg_done" "$pkg_total" "packages" ;;
+    *"post-transaction hooks"*) spin_text "$(title_fmt "$STEP_TITLE")  ${C_DIM}finishing up (kernel images, fonts)$C_OFF" ;;
+  esac
+done < <(trap - ERR; set +e; pacstrap -C "$conf" -K -c "$MNT" "${keep[@]}" 2>&1; st=$?; printf '\npacstrap-exit %d\n' "$st")
+# (On its own line: pacstrap's last line may end without a newline.)
+((pkg_status == 0)) || { log "pacstrap failed (exit $pkg_status)"; false; }
 ok "${#keep[@]} packages, $(gpu_summary) graphics${NVIDIA_DRIVER:+ (NVIDIA: $NVIDIA_DRIVER)}"
 
 # ---------------------------------------------------------------- system
-step "System"
+stage "System"
 genfstab -U "$MNT" >> "$MNT/etc/fstab"
 # By name only: a rollback swaps which subvolume is called @, so subvolid= would pin the old one.
 sed -i -E 's/,subvolid=[0-9]+//; s/subvolid=[0-9]+,//' "$MNT/etc/fstab"
@@ -293,9 +444,14 @@ sed -e "s|@VERSION@|$(cat "$ARCHELON_ROOT/VERSION")|" -e "s|@URL@|https://github
 rm -f "$MNT/etc/os-release" && cp "$MNT/usr/share/archelon/os-release" "$MNT/etc/os-release"
 printf '127.0.0.1 localhost\n::1       localhost\n127.0.1.1 %s.localdomain %s\n' "$HOST" "$HOST" > "$MNT/etc/hosts"
 run arch-chroot "$MNT" systemctl enable NetworkManager.service systemd-timesyncd.service fstrim.timer
+# The Wi-Fi network joined at the start, so the first boot is online too.
+if compgen -G '/etc/NetworkManager/system-connections/*.nmconnection' >/dev/null; then
+  install -d -m700 "$MNT/etc/NetworkManager/system-connections"
+  install -m600 /etc/NetworkManager/system-connections/*.nmconnection "$MNT/etc/NetworkManager/system-connections/"
+fi
 ok "$TZ_NAME, $LOCALE, $KEYMAP keyboard"
 
-step "Your account"
+stage "Your account"
 run arch-chroot "$MNT" useradd -m -G wheel,video,input,audio -s /bin/bash ${FULL_NAME:+-c "$FULL_NAME"} "$USER_NAME"
 printf '%s:%s\n' "$USER_NAME" "$PW1" | arch-chroot "$MNT" chpasswd
 unset PW1 PW2
@@ -365,7 +521,7 @@ touch "$home/.archelon-first-boot"
 arch-chroot "$MNT" chown -R "$USER_NAME:$USER_NAME" "/home/$USER_NAME"
 ok "$USER_NAME"
 
-step "Snapshots"
+stage "Snapshots"
 # snapper's root config, with its snapshots in @snapshots (mounted at /.snapshots) rather
 # than the subvolume create-config makes inside @, so a rollback keeps them.
 umount "$MNT/.snapshots" && rmdir "$MNT/.snapshots"
@@ -380,7 +536,7 @@ sed -i -E -e 's/^TIMELINE_CREATE=.*/TIMELINE_CREATE="no"/' -e 's/^NUMBER_LIMIT=.
 run arch-chroot "$MNT" systemctl enable snapper-cleanup.timer
 ok "before every package change and Archelon's fixes (archelon-rollback)"
 
-step "Boot loader"
+stage "Boot loader"
 # Unlock the disk early in boot: sd-encrypt for the systemd initramfs (Arch's default),
 # encrypt for the older busybox one.
 conf=$MNT/etc/mkinitcpio.conf

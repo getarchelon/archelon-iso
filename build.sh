@@ -139,6 +139,10 @@ eval "$(grep -E '^LINUWU_(REPO|COMMIT)=' "$src/hardware/predator-triton-500se/in
 git clone -q "$LINUWU_REPO" "$src/prebuilt/linuwu-sense"
 git -C "$src/prebuilt/linuwu-sense" -c advice.detachedHead=false checkout -q "$LINUWU_COMMIT"
 printf 'Archelon USB image %s (%s)\n' "$version" "$stamp" > "$src/prebuilt/from-usb"
+# When this image was made: the installer never lets the clock run behind it (package
+# signatures would look like they're from the future).
+mkdir -p "$work/airootfs/opt/archelon"
+date -u +%s > "$work/airootfs/opt/archelon/build-time"
 mkdir -p "$work/airootfs/opt/archelon"
 # As a tar archive: the image build drops file modes, and Archelon's scripts need theirs.
 # No git history (half the size); get.sh turns the copy into a clone on the first update.
@@ -154,8 +158,14 @@ s=$profile/airootfs/etc/systemd/system
 rm -rf "$s/cloud-init.target.wants" "$s/network-online.target.wants" "$s/sound.target.wants" \
   "$s/sockets.target.wants" "$s"/livecd-*.service "$s/choose-mirror.service" \
   "$s/dbus-org.freedesktop.ModemManager1.service" "$s/systemd-networkd-wait-online.service.d"
-find "$s/multi-user.target.wants" -mindepth 1 ! -name pacman-init.service ! -name systemd-networkd.service \
+find "$s/multi-user.target.wants" -mindepth 1 ! -name pacman-init.service \
   ! -name systemd-resolved.service -delete
+# NetworkManager runs the network (cable by itself, Wi-Fi from the installer's picker),
+# instead of systemd-networkd and iwd: the same as the installed system, so the network
+# joined here is simply copied over. The links systemctl enable would make.
+ln -sf /usr/lib/systemd/system/NetworkManager.service "$s/multi-user.target.wants/NetworkManager.service"
+ln -sf /usr/lib/systemd/system/NetworkManager.service "$s/dbus-org.freedesktop.NetworkManager.service"
+ln -sf /usr/lib/systemd/system/NetworkManager-dispatcher.service "$s/dbus-org.freedesktop.nm-dispatcher.service"
 rm -f "$profile"/airootfs/usr/local/bin/{Installation_guide,choose-mirror,livecd-sound}
 rm -rf "$profile/airootfs/usr/local/share/livecd-sound" "$profile/airootfs/etc/ssh" "$profile/airootfs/etc/motd"
 rm -f "$profile"/efiboot/loader/entries/0[23]-*.conf

@@ -35,10 +35,15 @@ Or by hand:
    Ventoy, or `sudo dd if=archelon.iso of=/dev/sdX bs=4M status=progress oflag=sync`.
 3. **Start the computer from the stick.** Archelon needs UEFI. Turn off Secure Boot in the
    firmware settings if the computer has an NVIDIA GPU.
-4. **Answer a few questions:** disk, keyboard, time zone, user name and password, and
-   whether to encrypt the disk (yes unless you say no; it can use your login password).
-   Then type the disk's name to confirm. Everything on that disk is erased.
-5. **Restart and log in.** Archelon finishes setting up on the first login: your desktop,
+4. **Connect to Wi-Fi, if you like.** Not needed: everything is on the stick. Online,
+   your first login also sets up the extras and AI tools straight away, and the network
+   is kept on the installed system. Choose it with the arrow keys; Esc installs offline.
+5. **Answer a few questions** with the arrow keys (type to search the long lists): disk,
+   keyboard, time zone, language, user name and password, and whether to encrypt the
+   disk (yes unless you say no; it can use your login password). A review screen shows
+   every answer and lets you change any of them; then type the disk's name to confirm.
+   Everything on that disk is erased.
+6. **Restart and log in.** Archelon finishes setting up on the first login: your desktop,
    theme and apps. If you're online it also offers the extras (development, gaming,
    office…) and installs the AI tools; offline it finishes without them, and running
    `~/.local/share/archelon/install.sh` later adds them.

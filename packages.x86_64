@@ -18,3 +18,15 @@ less
 terminus-font
 git
 python
+# Wi-Fi in the live system: join a network at the start of the install, kept for the
+# installed system. NetworkManager (with wpa_supplicant), country rules, and the firmware
+# for the Wi-Fi cards laptops carry (Intel, Realtek, MediaTek, Qualcomm Atheros,
+# Broadcom, Marvell).
+networkmanager
+wireless-regdb
+linux-firmware-intel
+linux-firmware-realtek
+linux-firmware-mediatek
+linux-firmware-atheros
+linux-firmware-broadcom
+linux-firmware-marvell
