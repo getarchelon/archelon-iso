@@ -1,11 +1,11 @@
 #!/bin/bash
 # Test the image in a QEMU/KVM virtual machine, inside a container (nothing to install):
 #
-#   ./test-vm.sh out/archy47-<date>-x86_64.iso        (or the first .part0: parts are joined)
+#   ./test-vm.sh out/archelon-<date>-x86_64.iso        (or the first .part0: parts are joined)
 #
-# 1. Install: boots the image with archy47.test=1, which installs onto a blank 40 GB disk
+# 1. Install: boots the image with archelon.test=1, which installs onto a blank 40 GB disk
 #    with default answers (user "tester", password "tester") and powers off.
-# 2. First boot: logs in on the console; Archy47 finishes setting up (unattended in test
+# 2. First boot: logs in on the console; Archelon finishes setting up (unattended in test
 #    mode), reports to the serial port and restarts.
 # 3. Desktop: logs in at the login screen and saves screenshots of the fresh desktop,
 #    the launcher, four colour themes, tiled terminals, the Super ring (and its spaces)
@@ -47,13 +47,13 @@ echo "== install (label $label)"
 start=$SECONDS
 timeout 1800 qemu-system-x86_64 "${common[@]}" "${fw[@]}" \
   -kernel vmlinuz-linux -initrd initramfs-linux.img \
-  -append "archisobasedir=arch archisolabel=$label archy47.test=1" \
+  -append "archisobasedir=arch archisolabel=$label archelon.test=1" \
   -drive file=/image.iso,media=cdrom,readonly=on \
   -drive file=disk.qcow2,if=virtio \
   -display none -serial file:install-serial.log -no-reboot || true
 echo "   VM ran $((SECONDS - start))s"
-grep -a "ARCHY47-TEST" install-serial.log || { echo "   no result; last lines:"; tail -30 install-serial.log; exit 1; }
-grep -aq "ARCHY47-TEST: installed" install-serial.log || exit 1
+grep -a "ARCHELON-TEST" install-serial.log || { echo "   no result; last lines:"; tail -30 install-serial.log; exit 1; }
+grep -aq "ARCHELON-TEST: installed" install-serial.log || exit 1
 
 echo "== first boot and desktop (up to $MINUTES minutes)"
 keys() {   # type a string with sendkey
@@ -90,9 +90,9 @@ start=$SECONDS
   n=1
   while ((SECONDS - start < MINUTES * 60)); do
     sleep 20; shot "01-setup-$(printf %02d $n)"; n=$((n + 1))
-    grep -aq "ARCHY47-TEST: first boot" firstboot-serial.log && break
+    grep -aq "ARCHELON-TEST: first boot" firstboot-serial.log && break
   done
-  if grep -aq "ARCHY47-TEST: first boot ok" firstboot-serial.log; then
+  if grep -aq "ARCHELON-TEST: first boot ok" firstboot-serial.log; then
     # Restarting into the login screen, then the desktop.
     sleep 10
     for try in 1 2 3; do
@@ -106,12 +106,12 @@ start=$SECONDS
     # Each theme set from a terminal that then closes, so the desktop is clear; ends on
     # the default, crimson.
     for t in ember violet ocean crimson; do
-      echo "sendkey meta_l-ret"; sleep 9; keys "archy47-theme $t; exit"; echo "sendkey ret"
+      echo "sendkey meta_l-ret"; sleep 9; keys "archelon-theme $t; exit"; echo "sendkey ret"
       sleep 12; shot "theme-$t"
     done
     echo "sendkey meta_l-ret"; sleep 9; keys fastfetch; echo "sendkey ret"; sleep 3
     echo "sendkey meta_l-ret"; sleep 9; keys btop; echo "sendkey ret"; sleep 3
-    echo "sendkey meta_l-ret"; sleep 9; keys "ls -la /usr/share/archy47"; echo "sendkey ret"
+    echo "sendkey meta_l-ret"; sleep 9; keys "ls -la /usr/share/archelon"; echo "sendkey ret"
     sleep 8; shot windows
     # A second space with a window, then Home (Super + D) for the rest.
     echo "sendkey meta_l-2"; sleep 3
@@ -142,7 +142,7 @@ for f in sorted(glob.glob(\"/vm/shot-*.ppm\")):
     Image.open(f).save(f[:-4] + \".png\")
 "
 rm -f /vm/shot-*.ppm
-grep -a "ARCHY47-TEST" firstboot-serial.log || { echo "first boot: no result"; tail -40 firstboot-serial.log; exit 1; }
-grep -aq "ARCHY47-TEST: first boot ok" firstboot-serial.log
+grep -a "ARCHELON-TEST" firstboot-serial.log || { echo "first boot: no result"; tail -40 firstboot-serial.log; exit 1; }
+grep -aq "ARCHELON-TEST: first boot ok" firstboot-serial.log
 '
 echo "Screenshots in $vm"

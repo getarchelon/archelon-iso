@@ -1,29 +1,29 @@
 name: Build USB image
 
-# Every Archy47 release gets a USB image, published here under the same tag (v0.1.0):
-#   - every 30 minutes: is there an Archy47 release without an image yet? Build it.
+# Every Archelon release gets a USB image, published here under the same tag (v0.1.0):
+#   - every 30 minutes: is there an Archelon release without an image yet? Build it.
 #   - Mondays: rebuild the newest release with fresh packages (v0.1.0-2026.12.07).
-#   - by hand: any Archy47 tag, branch or commit; a branch or commit is published as a
+#   - by hand: any Archelon tag, branch or commit; a branch or commit is published as a
 #     pre-release, which the USB Maker (it takes the latest release) never offers.
 # Pushes here only run the checks.
 on:
   push:
   workflow_dispatch:
     inputs:
-      archy47_ref:
-        description: Archy47 tag, branch or commit to put on the image ("latest" = newest release)
+      archelon_ref:
+        description: Archelon tag, branch or commit to put on the image ("latest" = newest release)
         default: latest
       release:
         description: Publish it as a release
         type: boolean
         default: true
   schedule:
-    - cron: "*/30 * * * *"   # a new Archy47 release?
+    - cron: "*/30 * * * *"   # a new Archelon release?
     - cron: "0 4 * * 1"      # weekly refresh
-  # Archy47's own CI can start a build: repository_dispatch, type "archy47-updated",
+  # Archelon's own CI can start a build: repository_dispatch, type "archelon-updated",
   # client_payload.ref = the tag.
   repository_dispatch:
-    types: [archy47-updated]
+    types: [archelon-updated]
 
 permissions:
   contents: write
@@ -43,20 +43,20 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           EVENT: ${{ github.event_name }}
           SCHEDULE: ${{ github.event.schedule }}
-          INPUT_REF: ${{ inputs.archy47_ref || github.event.client_payload.ref }}
+          INPUT_REF: ${{ inputs.archelon_ref || github.event.client_payload.ref }}
           INPUT_RELEASE: ${{ github.event_name != 'workflow_dispatch' || inputs.release }}
         run: |
           set -euo pipefail
           out() { echo "$1=$2" >> "$GITHUB_OUTPUT"; echo "$1=$2"; }
           has_release() { gh release view "$1" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1; }
-          newest=$(gh api repos/archylab/archy47/releases/latest --jq .tag_name 2>/dev/null || true)
-          echo "newest Archy47 release: ${newest:-none}"
+          newest=$(gh api repos/getarchelon/archelon-linux/releases/latest --jq .tag_name 2>/dev/null || true)
+          echo "newest Archelon release: ${newest:-none}"
           today=$(date -u +%Y.%m.%d)
           case $EVENT in
             push) out build false; exit 0 ;;
             schedule)
               ref=${newest:-}
-              [ -n "$ref" ] || { echo "no Archy47 release yet"; out build false; exit 0; }
+              [ -n "$ref" ] || { echo "no Archelon release yet"; out build false; exit 0; }
               if [ "$SCHEDULE" = "*/30 * * * *" ] && has_release "$ref"; then
                 echo "$ref already has an image"; out build false; exit 0
               fi ;;
@@ -80,13 +80,13 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/checkout@v4
         with:
-          repository: archylab/archy47
-          path: archy47
+          repository: getarchelon/archelon-linux
+          path: archelon
       - name: shellcheck
         run: |
-          sudo mkdir -p /opt/archy47 && sudo ln -s "$PWD/archy47" /opt/archy47/src
+          sudo mkdir -p /opt/archelon && sudo ln -s "$PWD/archelon" /opt/archelon/src
           shellcheck --version
-          shellcheck -x -s bash build.sh test-vm.sh airootfs/usr/local/bin/archy47-install \
+          shellcheck -x -s bash build.sh test-vm.sh airootfs/usr/local/bin/archelon-install \
             airootfs/root/.automated_script.sh profiledef.sh
           shellcheck -s sh usb-maker/build.sh
       - uses: actions/setup-go@v5
@@ -113,7 +113,7 @@ jobs:
       cancel-in-progress: false
     timeout-minutes: 150
     env:
-      ARCHY47_REF: ${{ needs.decide.outputs.ref }}
+      ARCHELON_REF: ${{ needs.decide.outputs.ref }}
       TAG: ${{ needs.decide.outputs.tag }}
       KIND: ${{ needs.decide.outputs.kind }}
       PUBLISH: ${{ needs.decide.outputs.publish }}
@@ -125,7 +125,7 @@ jobs:
           if [ "$KIND" = release ] && gh release view "$TAG" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             echo "$TAG was published meanwhile; nothing to do"; echo GO=false >> "$GITHUB_ENV"
           else
-            echo "building $KIND $TAG from Archy47 $ARCHY47_REF"; echo GO=true >> "$GITHUB_ENV"
+            echo "building $KIND $TAG from Archelon $ARCHELON_REF"; echo GO=true >> "$GITHUB_ENV"
           fi
 
       - name: Free disk space
@@ -141,7 +141,7 @@ jobs:
         if: env.GO == 'true'
         run: |
           docker run --rm --privileged -v "$PWD:/build" -w /build \
-            -e ARCHY47_REF archlinux:latest ./build.sh
+            -e ARCHELON_REF archlinux:latest ./build.sh
           # The container builds as root; later steps write next to the image (release notes).
           sudo chown -R "$(id -u):$(id -g)" out
 
@@ -153,10 +153,10 @@ jobs:
           cat build-info.env
           # A release tag must hold that version (v0.1.0 -> VERSION 0.1.0).
           . ./build-info.env
-          if [ "$KIND" != prerelease ] && [ "${ARCHY47_REF#v}" != "$version" ]; then
-            echo "Archy47 $ARCHY47_REF says VERSION $version"; exit 1
+          if [ "$KIND" != prerelease ] && [ "${ARCHELON_REF#v}" != "$version" ]; then
+            echo "Archelon $ARCHELON_REF says VERSION $version"; exit 1
           fi
-          for f in archy47-*; do
+          for f in archelon-*; do
             size=$(stat -c %s "$f")
             [ "$size" -lt 2147483648 ] || { echo "$f is 2 GiB or more; GitHub won't take it"; exit 1; }
           done
@@ -177,7 +177,7 @@ jobs:
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' \
             | sudo tee /etc/udev/rules.d/99-kvm.rules
           sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
-          image=$(ls out/archy47-*.iso.part0 out/archy47-*.iso 2>/dev/null | head -1)
+          image=$(ls out/archelon-*.iso.part0 out/archelon-*.iso 2>/dev/null | head -1)
           MINUTES=20 ./test-vm.sh "$image"
 
       - name: Keep the test screenshots
@@ -201,14 +201,14 @@ jobs:
         run: |
           cd out
           . ./build-info.env
-          iso=$(ls archy47-*.iso* | head -1 | sed -E 's/\.part[0-9]+$//')
+          iso=$(ls archelon-*.iso* | head -1 | sed -E 's/\.part[0-9]+$//')
           case $KIND in
-            release)    title="Archy47 $version"
-                        what="The USB image for [Archy47 $version](https://github.com/archylab/archy47/releases/tag/$ARCHY47_REF)." ;;
-            refresh)    title="Archy47 $version (packages of $stamp)"
-                        what="[Archy47 $version](https://github.com/archylab/archy47/releases/tag/$ARCHY47_REF) with every package as of $stamp." ;;
-            prerelease) title="Archy47 $ARCHY47_REF build ($stamp)"
-                        what="A test build of Archy47 \`$ARCHY47_REF\` ($commit), not a release." ;;
+            release)    title="Archelon $version"
+                        what="The USB image for [Archelon $version](https://github.com/getarchelon/archelon-linux/releases/tag/$ARCHELON_REF)." ;;
+            refresh)    title="Archelon $version (packages of $stamp)"
+                        what="[Archelon $version](https://github.com/getarchelon/archelon-linux/releases/tag/$ARCHELON_REF) with every package as of $stamp." ;;
+            prerelease) title="Archelon $ARCHELON_REF build ($stamp)"
+                        what="A test build of Archelon \`$ARCHELON_REF\` ($commit), not a release." ;;
           esac
           if ls *.part* >/dev/null 2>&1; then
             get="Download every \`$iso.part\` file and \`SHA256SUMS\`, then join them:
@@ -221,11 +221,11 @@ jobs:
             get="Download \`$iso\` and \`SHA256SUMS\`."
           fi
           cat > notes.md <<NOTES
-          <p align="center"><img src="https://raw.githubusercontent.com/$GITHUB_REPOSITORY/main/docs/logo.svg" width="72" alt="Archy47 logo"></p>
+          <p align="center"><img src="https://raw.githubusercontent.com/$GITHUB_REPOSITORY/main/docs/logo.svg" width="72" alt="Archelon logo"></p>
 
-          $what Archy47 commit \`$commit\`, packages of $stamp.
+          $what Archelon commit \`$commit\`, packages of $stamp.
 
-          **Easiest: Archy47 USB Maker.** Download the \`archy47-usb-maker\` file for your
+          **Easiest: Archelon USB Maker.** Download the \`archelon-usb-maker\` file for your
           computer (Windows, macOS or Linux) and run it. It downloads this image, checks it,
           writes it to your USB stick and checks the stick. See
           [usb-maker/README.md](https://github.com/$GITHUB_REPOSITORY/blob/main/usb-maker/README.md).
@@ -240,5 +240,5 @@ jobs:
           VERSION="$TAG" ../usb-maker/build.sh
           flags=(--latest)
           [ "$KIND" = prerelease ] && flags=(--prerelease --latest=false)
-          gh release create "$TAG" archy47-* SHA256SUMS ../usb-maker/dist/* --title "$title" \
+          gh release create "$TAG" archelon-* SHA256SUMS ../usb-maker/dist/* --title "$title" \
             --notes-file notes.md "${flags[@]}"

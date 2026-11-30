@@ -1,4 +1,4 @@
-# The base system the USB installer puts on the disk (Archy47's own lists come on top).
+# The base system the USB installer puts on the disk (Archelon's own lists come on top).
 base
 linux
 linux-firmware

@@ -49,7 +49,7 @@ func imageFromPath(p string) (*Image, error) {
 		dir, base = p, ""
 		found := findImages(p)
 		if len(found) == 0 {
-			return nil, fmt.Errorf("no archy47 .iso or .iso.part files in %s", p)
+			return nil, fmt.Errorf("no archelon .iso or .iso.part files in %s", p)
 		}
 		base = filepath.Base(found[0].Parts[0])
 	}
@@ -98,7 +98,7 @@ func partsOf(dir, iso string) []string {
 	return out
 }
 
-// findImages lists archy47 images in a folder (for the "found in Downloads" shortcut).
+// findImages lists archelon images in a folder (for the "found in Downloads" shortcut).
 func findImages(dir string) []*Image {
 	entries, err := os.ReadDir(dir)
 	if err != nil {
@@ -108,7 +108,7 @@ func findImages(dir string) []*Image {
 	var out []*Image
 	for _, e := range entries {
 		name := e.Name()
-		if !strings.HasPrefix(strings.ToLower(name), "archy47") {
+		if !strings.HasPrefix(strings.ToLower(name), "archelon") {
 			continue
 		}
 		iso := name
@@ -129,9 +129,9 @@ func findImages(dir string) []*Image {
 	return out
 }
 
-// Image names: archy47-<version>-<package date>-x86_64.iso, or the older
-// archy47-<date>-x86_64.iso from before Archy47 had version numbers.
-var nameRe = regexp.MustCompile(`^archy47-(?:(\d+)\.(\d+)\.(\d+)-)?(\d{4})\.(\d{2})\.(\d{2})`)
+// Image names: archelon-<version>-<package date>-x86_64.iso, or the older
+// archelon-<date>-x86_64.iso from before Archelon had version numbers.
+var nameRe = regexp.MustCompile(`^archelon-(?:(\d+)\.(\d+)\.(\d+)-)?(\d{4})\.(\d{2})\.(\d{2})`)
 
 // imageKey orders images: version first (an unversioned image is older than any
 // versioned one), then the package date. Unrecognised names come last.
@@ -273,7 +273,7 @@ var (
 func latestRelease() (*Release, error) {
 	req, _ := http.NewRequest("GET", latestURL, nil)
 	req.Header.Set("Accept", "application/vnd.github+json")
-	req.Header.Set("User-Agent", "archy47-usb-maker")
+	req.Header.Set("User-Agent", "archelon-usb-maker")
 	c := &http.Client{Timeout: 20 * time.Second}
 	resp, err := c.Do(req)
 	if err != nil {
@@ -337,7 +337,7 @@ func cacheDir() string {
 	if err != nil {
 		d = os.TempDir()
 	}
-	return filepath.Join(d, "archy47-usb-maker")
+	return filepath.Join(d, "archelon-usb-maker")
 }
 
 // download fetches a release into the cache, resuming files cut off earlier: on a
@@ -406,7 +406,7 @@ func fetch(a Asset, dst string, progress func(int64)) error {
 		have = st.Size()
 	}
 	req, _ := http.NewRequest("GET", a.URL, nil)
-	req.Header.Set("User-Agent", "archy47-usb-maker")
+	req.Header.Set("User-Agent", "archelon-usb-maker")
 	if have > 0 {
 		req.Header.Set("Range", fmt.Sprintf("bytes=%d-", have))
 	}

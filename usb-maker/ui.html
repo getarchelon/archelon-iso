@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Archy47 USB Maker</title>
+<title>Archelon USB Maker</title>
 <style>
   :root {
     --bg: #0c0c0e; --card: #151518; --line: #26262b; --text: #ececef; --muted: #9a9aa3;
@@ -85,8 +85,8 @@
 <main>
   <header>
     <div>
-      <h1>Archy47 <span>USB Maker</span></h1>
-      <p class="sub">Puts the Archy47 installer on a USB stick. Then start any PC from it.</p>
+      <h1>Archelon <span>USB Maker</span></h1>
+      <p class="sub">Puts the Archelon installer on a USB stick. Then start any PC from it.</p>
     </div>
     <span class="ver" id="ver"></span>
   </header>
@@ -124,7 +124,7 @@
     <h2><span class="num" id="n3">3</span> Write</h2>
     <div id="writePanel">
       <label class="confirm"><input type="checkbox" id="confirm">
-        <span>Erase <b id="confirmDisk">the stick</b> and put Archy47 on it.</span></label>
+        <span>Erase <b id="confirmDisk">the stick</b> and put Archelon on it.</span></label>
       <button id="write" disabled>Write to the stick</button>
       <p class="muted small" style="margin-top:10px" id="adminNote"></p>
     </div>
@@ -139,7 +139,7 @@
       <ol class="next">
         <li>Plug it into the computer you're installing on and start it from the USB stick
           (usually F12, F2, Esc or Del at power-on opens the boot menu).</li>
-        <li>Archy47 needs UEFI. With an NVIDIA graphics card, turn Secure Boot off first.</li>
+        <li>Archelon needs UEFI. With an NVIDIA graphics card, turn Secure Boot off first.</li>
         <li>Answer five questions; the disk you pick is erased.</li>
       </ol>
       <p style="margin-top:14px"><button class="ghost" id="again">Make another</button></p>
@@ -299,7 +299,7 @@ $("write").onclick = () => { $("err3").classList.add("hidden"); act("write", { d
 $("again").onclick = () => { writeDone = false; selDisk = null; $("confirm").checked = false; act("reset"); };
 $("quit").onclick = async e => {
   e.preventDefault();
-  try { await api("quit"); document.body.innerHTML = '<main><h1>Archy47 <span style="color:var(--accent)">USB Maker</span></h1><p class="sub">Closed. You can close this tab.</p></main>'; }
+  try { await api("quit"); document.body.innerHTML = '<main><h1>Archelon <span style="color:var(--accent)">USB Maker</span></h1><p class="sub">Closed. You can close this tab.</p></main>'; }
   catch (err) { $("err3").textContent = err.message; $("err3").classList.remove("hidden"); }
 };
 poll();

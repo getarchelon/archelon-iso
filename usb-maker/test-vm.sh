@@ -2,7 +2,7 @@
 # The USB Maker end to end, on an emulated USB stick, inside a container (KVM, nothing
 # to install):
 #
-#   usb-maker/test-vm.sh <folder with the image parts and SHA256SUMS> <archy47-usb-maker-linux-x64>
+#   usb-maker/test-vm.sh <folder with the image parts and SHA256SUMS> <archelon-usb-maker-linux-x64>
 #
 # 1. Write: an Arch VM gets the image on a data disk and an 8 GB QEMU usb-storage stick
 #    that already has a mounted FAT partition (a used stick). As a normal user (pkexec
@@ -11,16 +11,16 @@
 #    back. The stick's SHA-256 must then match SHA256SUMS.
 # 2. Boot: the stick alone, then with a blank 40 GB disk, from UEFI as a USB drive;
 #    screenshots of the installer go to <work>/boot-nodisk.png and boot-disk.png.
-# Work files (about 12 GB) go to $WORK, default ~/.cache/archy47-usb-maker-test.
+# Work files (about 12 GB) go to $WORK, default ~/.cache/archelon-usb-maker-test.
 # The container and guest scripts are single-quoted on purpose (SC2016).
 # shellcheck disable=SC2016
 set -Eeuo pipefail
 images=$(realpath "${1:?usage: $0 <image folder> <usb-maker binary>}")
 maker=$(realpath "${2:?usage: $0 <image folder> <usb-maker binary>}")
-work=${WORK:-$HOME/.cache/archy47-usb-maker-test}
+work=${WORK:-$HOME/.cache/archelon-usb-maker-test}
 mkdir -p "$work/data"
 rm -f "$work"/data/*
-cp "$images"/archy47-*.iso* "$images/SHA256SUMS" "$work/data/"
+cp "$images"/archelon-*.iso* "$images/SHA256SUMS" "$work/data/"
 install -m755 "$maker" "$work/data/usb-maker"
 
 cat > "$work/data/guest.sh" <<'GUEST'
@@ -31,7 +31,7 @@ say() { echo "E2E: $*"; }
 fail() { echo "E2E-RESULT: FAIL $*"; sync; systemctl poweroff; exit 1; }
 set -u
 cd /data
-iso=$(ls archy47-*.iso.part0 2>/dev/null | sed 's/\.part0$//'); [ -n "$iso" ] || iso=$(ls archy47-*.iso)
+iso=$(ls archelon-*.iso.part0 2>/dev/null | sed 's/\.part0$//'); [ -n "$iso" ] || iso=$(ls archelon-*.iso)
 sum=$(awk -v n="$iso" '$2 == n {print $1}' SHA256SUMS)
 size=$(cat "$iso"* | wc -c)
 first=$(ls "$iso"* | head -1)

@@ -1,28 +1,28 @@
 #!/bin/bash
-# Archy47 USB installer. Starts by itself on the first console of the live system.
+# Archelon USB installer. Starts by itself on the first console of the live system.
 #
-# Asks five things (disk, keyboard, time zone, name, password), then installs Archy47
+# Asks five things (disk, keyboard, time zone, name, password), then installs Archelon
 # from the packages on this USB stick, with no internet needed. On first login the
-# Archy47 installer finishes the per-user setup (and adds extras if you're online).
+# Archelon installer finishes the per-user setup (and adds extras if you're online).
 # ask() sets its variable with printf -v (SC2154); the colour and FANCY variables are
-# read by Archy47's lib/common.sh (SC2034); the zoneinfo listing is fixed names (SC2012).
+# read by Archelon's lib/common.sh (SC2034); the zoneinfo listing is fixed names (SC2012).
 # shellcheck disable=SC2154,SC2034,SC2012
 set -Eeuo pipefail
 
-# Archy47 comes as a tar archive (the image keeps no file modes); unpack it to RAM.
-ARCHY47_ROOT=/tmp/archy47
-[[ -f $ARCHY47_ROOT/install.sh ]] || tar -C /tmp -xf /opt/archy47/archy47.tar
-REPO=/opt/archy47/repo
-LOCAL_REPO=/opt/archy47/local
-MNT=/mnt/archy47
-export ARCHY47_ROOT ARCHY47_LOG=/tmp/archy47-install.log
+# Archelon comes as a tar archive (the image keeps no file modes); unpack it to RAM.
+ARCHELON_ROOT=/tmp/archelon
+[[ -f $ARCHELON_ROOT/install.sh ]] || tar -C /tmp -xf /opt/archelon/archelon.tar
+REPO=/opt/archelon/repo
+LOCAL_REPO=/opt/archelon/local
+MNT=/mnt/archelon
+export ARCHELON_ROOT ARCHELON_LOG=/tmp/archelon-install.log
 # shellcheck source=/dev/null
-source "$ARCHY47_ROOT/lib/common.sh"
+source "$ARCHELON_ROOT/lib/common.sh"
 # shellcheck source=/dev/null
-source "$ARCHY47_ROOT/lib/hardware.sh"
+source "$ARCHELON_ROOT/lib/hardware.sh"
 for s in 07-extras 20-packages 40-hardware; do
   # shellcheck source=/dev/null
-  source "$ARCHY47_ROOT/steps/$s.sh"
+  source "$ARCHELON_ROOT/steps/$s.sh"
 done
 
 # A failed step stops the install with where to look. Only in the installer itself: a
@@ -30,17 +30,17 @@ done
 # would land in the captured text, e.g. as entries in the disk list).
 stopped() {
   [[ $BASHPID == "$$" ]] || return 0
-  ((${TEST:-0})) && { echo "ARCHY47-TEST: failed"; tail -40 "$LOG"; }
+  ((${TEST:-0})) && { echo "ARCHELON-TEST: failed"; tail -40 "$LOG"; }
   spin_stop
-  printf '\n  Install stopped. Details: %s\n  Run archy47-install to try again.\n' "$LOG" >&2
+  printf '\n  Install stopped. Details: %s\n  Run archelon-install to try again.\n' "$LOG" >&2
 }
 trap stopped ERR
 
-# Test mode, for automated VM tests only: boot option archy47.test=1 answers every
+# Test mode, for automated VM tests only: boot option archelon.test=1 answers every
 # question with a default (first disk, user "tester", password "tester"), copies the
 # output to the serial port and powers off at the end.
 TEST=0
-grep -qw 'archy47.test=1' /proc/cmdline && TEST=1
+grep -qw 'archelon.test=1' /proc/cmdline && TEST=1
 if ((TEST)); then
   exec > >(tee /dev/ttyS0) 2>&1
   FANCY=0 C_ACC='' C_OK='' C_WARN='' C_ERR='' C_DIM='' C_B='' C_OFF='' CLR=''
@@ -63,11 +63,11 @@ ask() {   # ask VAR "question" [default]
 clear
 setfont ter-124b 2>/dev/null || true
 banner
-printf '  %sWelcome.%s This installs Archy47 on this computer, from this USB stick.\n' "$C_B" "$C_OFF"
+printf '  %sWelcome.%s This installs Archelon on this computer, from this USB stick.\n' "$C_B" "$C_OFF"
 printf '  No internet needed. Press Ctrl+C at any question to stop; nothing changes until\n'
 printf '  you confirm the disk.\n\n'
 
-[[ -d /sys/firmware/efi ]] || die "this computer started the USB stick in BIOS mode; Archy47 needs UEFI. Turn on UEFI boot in the firmware settings."
+[[ -d /sys/firmware/efi ]] || die "this computer started the USB stick in BIOS mode; Archelon needs UEFI. Turn on UEFI boot in the firmware settings."
 
 # ---------------------------------------------------------------- questions
 step "Your choices"
@@ -136,14 +136,14 @@ while ((!TEST)); do
   [[ -z $PW1 ]] && echo "  The password can't be empty." || echo "  They don't match, try again."
 done
 
-ask HOST "Computer name" archy47
-[[ $HOST =~ ^[a-zA-Z0-9][a-zA-Z0-9-]{0,62}$ ]] || HOST=archy47
+ask HOST "Computer name" archelon
+[[ $HOST =~ ^[a-zA-Z0-9][a-zA-Z0-9-]{0,62}$ ]] || HOST=archelon
 
 echo
 printf '  %sEverything on %s will be erased:%s\n\n' "$C_B" "$DISK" "$C_OFF"
 lsblk -o NAME,SIZE,FSTYPE,LABEL "$DISK" | sed 's/^/    /'
 echo
-ask ans "Type ${DISK##*/} to erase it and install Archy47" ""
+ask ans "Type ${DISK##*/} to erase it and install Archelon" ""
 [[ ${ans#/dev/} == "${DISK##*/}" ]] || die "not confirmed; nothing was changed"
 START=$SECONDS
 
@@ -152,20 +152,20 @@ step "Disk"
 for p in $(lsblk -lnpo NAME "$DISK" | tail -n +2); do umount -q "$p" 2>/dev/null || true; swapoff "$p" 2>/dev/null || true; done
 run wipefs -af "$DISK"
 run sgdisk --zap-all "$DISK"
-run sgdisk -n1:0:+1G -t1:EF00 -c1:EFI -n2:0:0 -t2:8304 -c2:archy47 "$DISK"
+run sgdisk -n1:0:+1G -t1:EF00 -c1:EFI -n2:0:0 -t2:8304 -c2:archelon "$DISK"
 run partprobe "$DISK"; udevadm settle
 mapfile -t parts < <(lsblk -lnpo NAME "$DISK" | tail -n +2)
 ESP=${parts[0]} ROOT=${parts[1]}
-run mkfs.fat -F32 -n ARCHY47EFI "$ESP"
-run mkfs.ext4 -F -L archy47 "$ROOT"
+run mkfs.fat -F32 -n ARCHELONEFI "$ESP"
+run mkfs.ext4 -F -L archelon "$ROOT"
 mkdir -p "$MNT"
 mount "$ROOT" "$MNT"
 mkdir -p "$MNT/boot"
 mount -o fmask=0077,dmask=0077 "$ESP" "$MNT/boot"
-ok "$(lsblk -dno SIZE "$DISK" | tr -d ' ') · 1 GB boot, the rest for Archy47"
+ok "$(lsblk -dno SIZE "$DISK" | tr -d ' ') · 1 GB boot, the rest for Archelon"
 
 # ---------------------------------------------------------------- packages
-step "Archy47"
+step "Archelon"
 detect_gpus
 NVIDIA_DRIVER=""
 ((${#NVIDIA_GPUS[@]})) && NVIDIA_DRIVER=$(nvidia_driver)
@@ -173,13 +173,13 @@ PROFILE=$(match_profile || echo generic)
 EXTRAS="" WITH_AI=1
 export NVIDIA_DRIVER PROFILE EXTRAS WITH_AI
 collect_packages
-mapfile -t -O "${#PKGS[@]}" PKGS < <(sed -e 's/#.*//' -e 's/[[:space:]]\+$//' -e '/^$/d' /opt/archy47/packages-base.txt)
+mapfile -t -O "${#PKGS[@]}" PKGS < <(sed -e 's/#.*//' -e 's/[[:space:]]\+$//' -e '/^$/d' /opt/archelon/packages-base.txt)
 PKGS+=(google-chrome)
 case $(cpu_vendor) in
   GenuineIntel) PKGS=("${PKGS[@]/amd-ucode/}") ;;
   AuthenticAMD) PKGS=("${PKGS[@]/intel-ucode/}") ;;
 esac
-conf=/tmp/archy47-pacman.conf
+conf=/tmp/archelon-pacman.conf
 cat > "$conf" <<EOF
 [options]
 Architecture = auto
@@ -189,10 +189,10 @@ ParallelDownloads = 10
 CacheDir = $REPO
 CacheDir = $LOCAL_REPO
 
-[archy47]
+[archelon]
 Server = file://$REPO
 
-[archy47-local]
+[archelon-local]
 SigLevel = Optional TrustAll
 Server = file://$LOCAL_REPO
 EOF
@@ -232,11 +232,11 @@ run arch-chroot "$MNT" locale-gen
 echo "LANG=$LOCALE" > "$MNT/etc/locale.conf"
 echo "KEYMAP=$KEYMAP" > "$MNT/etc/vconsole.conf"
 echo "$HOST" > "$MNT/etc/hostname"
-# Named Archy47 from the first boot (the Archy47 installer keeps it so through updates).
-mkdir -p "$MNT/usr/share/archy47"
-sed -e "s|@VERSION@|$(cat "$ARCHY47_ROOT/VERSION")|" -e "s|@URL@|https://github.com/archylab/archy47|g" \
-  "$ARCHY47_ROOT/branding/os-release.in" > "$MNT/usr/share/archy47/os-release"
-rm -f "$MNT/etc/os-release" && cp "$MNT/usr/share/archy47/os-release" "$MNT/etc/os-release"
+# Named Archelon from the first boot (the Archelon installer keeps it so through updates).
+mkdir -p "$MNT/usr/share/archelon"
+sed -e "s|@VERSION@|$(cat "$ARCHELON_ROOT/VERSION")|" -e "s|@URL@|https://github.com/getarchelon/archelon-linux|g" \
+  "$ARCHELON_ROOT/branding/os-release.in" > "$MNT/usr/share/archelon/os-release"
+rm -f "$MNT/etc/os-release" && cp "$MNT/usr/share/archelon/os-release" "$MNT/etc/os-release"
 printf '127.0.0.1 localhost\n::1       localhost\n127.0.1.1 %s.localdomain %s\n' "$HOST" "$HOST" > "$MNT/etc/hosts"
 run arch-chroot "$MNT" systemctl enable NetworkManager.service systemd-timesyncd.service fstrim.timer
 ok "$TZ_NAME, $LOCALE, $KEYMAP keyboard"
@@ -249,17 +249,17 @@ echo '%wheel ALL=(ALL:ALL) ALL' > "$MNT/etc/sudoers.d/10-wheel"; chmod 440 "$MNT
 arch-chroot "$MNT" passwd -l root >/dev/null
 home=$MNT/home/$USER_NAME
 mkdir -p "$home/.local/share"
-tar -C "$home/.local/share" -xf /opt/archy47/archy47.tar
-# Start the Archy47 installer the first time you log in; the marker stays until it succeeds.
+tar -C "$home/.local/share" -xf /opt/archelon/archelon.tar
+# Start the Archelon installer the first time you log in; the marker stays until it succeeds.
 cat >> "$home/.bash_profile" <<'EOF'
 
-# Archy47 first boot: finish setting up (added by the USB installer). Runs again at the
+# Archelon first boot: finish setting up (added by the USB installer). Runs again at the
 # next login if it didn't finish.
-if [[ -f ~/.archy47-first-boot && $(tty) == /dev/tty1 ]]; then
-  if ~/.local/share/archy47/install.sh; then
-    rm -f ~/.archy47-first-boot
+if [[ -f ~/.archelon-first-boot && $(tty) == /dev/tty1 ]]; then
+  if ~/.local/share/archelon/install.sh; then
+    rm -f ~/.archelon-first-boot
   else
-    echo "Archy47 setup didn't finish. Log out and in to retry, or run ~/.local/share/archy47/install.sh"
+    echo "Archelon setup didn't finish. Log out and in to retry, or run ~/.local/share/archelon/install.sh"
   fi
 fi
 EOF
@@ -267,22 +267,22 @@ if ((TEST)); then
   # Test VM: first boot runs unattended, reports to the serial port, then restarts into
   # the login screen.
   cat > "$home/.bash_profile" <<'PROFILE'
-if [[ -f ~/.archy47-first-boot && $(tty) == /dev/tty1 ]]; then
-  rm -f ~/.archy47-first-boot
-  if ~/.local/share/archy47/install.sh --yes 2>&1 | tee /dev/ttyS0; (( PIPESTATUS[0] == 0 )); then
-    echo "ARCHY47-TEST: first boot ok" > /dev/ttyS0
+if [[ -f ~/.archelon-first-boot && $(tty) == /dev/tty1 ]]; then
+  rm -f ~/.archelon-first-boot
+  if ~/.local/share/archelon/install.sh --yes 2>&1 | tee /dev/ttyS0; (( PIPESTATUS[0] == 0 )); then
+    echo "ARCHELON-TEST: first boot ok" > /dev/ttyS0
   else
-    echo "ARCHY47-TEST: first boot failed" > /dev/ttyS0
-    tail -60 ~/.cache/archy47/install-*.log > /dev/ttyS0 2>&1
+    echo "ARCHELON-TEST: first boot failed" > /dev/ttyS0
+    tail -60 ~/.cache/archelon/install-*.log > /dev/ttyS0 2>&1
   fi
   sleep 2; systemctl reboot
 fi
 PROFILE
-  echo "$USER_NAME ALL=(ALL:ALL) NOPASSWD: ALL" > "$MNT/etc/sudoers.d/90-archy47-test"
-  chmod 440 "$MNT/etc/sudoers.d/90-archy47-test"
+  echo "$USER_NAME ALL=(ALL:ALL) NOPASSWD: ALL" > "$MNT/etc/sudoers.d/90-archelon-test"
+  chmod 440 "$MNT/etc/sudoers.d/90-archelon-test"
   arch-chroot "$MNT" usermod -aG uucp "$USER_NAME"
 fi
-touch "$home/.archy47-first-boot"
+touch "$home/.archelon-first-boot"
 arch-chroot "$MNT" chown -R "$USER_NAME:$USER_NAME" "/home/$USER_NAME"
 ok "$USER_NAME"
 
@@ -292,18 +292,18 @@ root_uuid=$(blkid -s UUID -o value "$ROOT")
 ucode=""
 [[ -f $MNT/boot/intel-ucode.img ]] && ucode="initrd  /intel-ucode.img"
 [[ -f $MNT/boot/amd-ucode.img ]] && ucode="initrd  /amd-ucode.img"
-printf 'default archy47.conf\ntimeout 0\nconsole-mode max\neditor no\n' > "$MNT/boot/loader/loader.conf"
-for e in archy47:initramfs-linux:"quiet loglevel=3" archy47-recovery:initramfs-linux-fallback:""; do
+printf 'default archelon.conf\ntimeout 0\nconsole-mode max\neditor no\n' > "$MNT/boot/loader/loader.conf"
+for e in archelon:initramfs-linux:"quiet loglevel=3" archelon-recovery:initramfs-linux-fallback:""; do
   IFS=: read -r name img opts <<<"$e"
   {
-    echo "title   Archy47${name#archy47}"
+    echo "title   Archelon${name#archelon}"
     echo "linux   /vmlinuz-linux"
     [[ -n $ucode ]] && echo "$ucode"
     echo "initrd  /$img.img"
     echo "options root=UUID=$root_uuid rw $opts"
   } > "$MNT/boot/loader/entries/$name.conf"
 done
-sed -i 's/^title   Archy47-recovery/title   Archy47 (recovery)/' "$MNT/boot/loader/entries/archy47-recovery.conf"
+sed -i 's/^title   Archelon-recovery/title   Archelon (recovery)/' "$MNT/boot/loader/entries/archelon-recovery.conf"
 ok "systemd-boot"
 
 sync
@@ -313,7 +313,7 @@ trap - ERR
 took=$((SECONDS - START))
 printf '\n  %s%sDone in %dm %02ds.%s Remove the USB stick, then press Enter to restart.\n' \
   "$C_ACC" "$C_B" $((took / 60)) $((took % 60)) "$C_OFF"
-printf '  Log in as %s. Archy47 finishes setting up on that first login.\n\n' "$USER_NAME"
-if ((TEST)); then echo "ARCHY47-TEST: installed in ${took}s"; systemctl poweroff; fi
+printf '  Log in as %s. Archelon finishes setting up on that first login.\n\n' "$USER_NAME"
+if ((TEST)); then echo "ARCHELON-TEST: installed in ${took}s"; systemctl poweroff; fi
 read -r _ </dev/tty || true
 systemctl reboot

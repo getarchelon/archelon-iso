@@ -1,4 +1,4 @@
-// Archy47 USB Maker: puts the Archy47 USB image on a stick, from Windows, macOS or Linux.
+// Archelon USB Maker: puts the Archelon USB image on a stick, from Windows, macOS or Linux.
 //
 // It runs a small web page on this computer only (127.0.0.1, behind a random token) and
 // opens it in the browser. From there: get the image (the newest release from GitHub, or
@@ -23,8 +23,8 @@ import (
 )
 
 const (
-	repo    = "archylab/archy47-iso"
-	appName = "Archy47 USB Maker"
+	repo    = "getarchelon/archelon-iso"
+	appName = "Archelon USB Maker"
 )
 
 var version = "dev"

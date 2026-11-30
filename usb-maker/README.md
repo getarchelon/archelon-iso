@@ -1,6 +1,6 @@
-# Archy47 USB Maker
+# Archelon USB Maker
 
-Makes an Archy47 USB stick from **Windows, macOS or Linux**. It downloads the newest
+Makes an Archelon USB stick from **Windows, macOS or Linux**. It downloads the newest
 image from this repo's Releases (or uses one you already downloaded), checks it against
 `SHA256SUMS`, writes it to the USB stick you pick, and reads the stick back to confirm.
 There's nothing to join or type.
@@ -8,15 +8,15 @@ There's nothing to join or type.
 ## Use it
 
 Download the file for your computer from the newest
-[release](https://github.com/archylab/archy47-iso/releases/latest) and run it. It opens in
+[release](https://github.com/getarchelon/archelon-iso/releases/latest) and run it. It opens in
 your browser. That page only runs on your computer.
 
 | Computer | File | First start |
 |---|---|---|
-| Windows 10/11 | `archy47-usb-maker-windows-x64.exe` | Double-click. If SmartScreen says "Windows protected your PC", choose **More info**, then **Run anyway**. |
-| Mac with Apple silicon (M1 or later) | `archy47-usb-maker-macos-apple-silicon` | In Terminal: `chmod +x archy47-usb-maker-macos-*` and `xattr -d com.apple.quarantine archy47-usb-maker-macos-*`, then `./archy47-usb-maker-macos-apple-silicon` |
-| Mac with Intel | `archy47-usb-maker-macos-intel` | As above. |
-| Linux | `archy47-usb-maker-linux-x64` (or `-arm64`) | `chmod +x archy47-usb-maker-linux-*` then run it. |
+| Windows 10/11 | `archelon-usb-maker-windows-x64.exe` | Double-click. If SmartScreen says "Windows protected your PC", choose **More info**, then **Run anyway**. |
+| Mac with Apple silicon (M1 or later) | `archelon-usb-maker-macos-apple-silicon` | In Terminal: `chmod +x archelon-usb-maker-macos-*` and `xattr -d com.apple.quarantine archelon-usb-maker-macos-*`, then `./archelon-usb-maker-macos-apple-silicon` |
+| Mac with Intel | `archelon-usb-maker-macos-intel` | As above. |
+| Linux | `archelon-usb-maker-linux-x64` (or `-arm64`) | `chmod +x archelon-usb-maker-linux-*` then run it. |
 
 Then:
 
@@ -45,7 +45,7 @@ Then start the computer you're installing on from the stick (see the main README
 - The first MiB (the partition tables) is written last, so no OS mounts the stick halfway
   through, and a stick pulled out early doesn't look bootable.
 - Downloads are cached (and resumed if cut off) in the user cache folder, under
-  `archy47-usb-maker/`.
+  `archelon-usb-maker/`.
 
 ## Build
 
@@ -53,5 +53,5 @@ Then start the computer you're installing on from the stick (see the main README
 usb-maker/build.sh          # every OS into usb-maker/dist/ (uses Docker if Go isn't installed)
 ```
 
-Test the writer without a stick: `archy47-usb-maker --helper --test-file --device /tmp/stick.img
---size <bytes> --sha256 <sum> --progress /tmp/p.json out/archy47-*.iso.part*`
+Test the writer without a stick: `archelon-usb-maker --helper --test-file --device /tmp/stick.img
+--size <bytes> --sha256 <sum> --progress /tmp/p.json out/archelon-*.iso.part*`

@@ -154,7 +154,7 @@ func (a *App) check(img *Image) {
 var elevate = runElevated
 
 func (a *App) write(img *Image, d Disk) {
-	prog := filepath.Join(os.TempDir(), fmt.Sprintf("archy47-usb-maker-%d.json", time.Now().UnixNano()))
+	prog := filepath.Join(os.TempDir(), fmt.Sprintf("archelon-usb-maker-%d.json", time.Now().UnixNano()))
 	defer os.Remove(prog)
 	args := []string{"--helper", "--device", d.ID, "--size", fmt.Sprint(img.Size), "--progress", prog}
 	if img.SHA256 != "" {

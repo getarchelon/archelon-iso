@@ -1,8 +1,8 @@
 # The USB Maker, end to end on real Macs (Apple Silicon and Intel): build it, attach an
-# 8 GB disk image formatted like a used stick, have the app write the latest Archy47
+# 8 GB disk image formatted like a used stick, have the app write the latest Archelon
 # image to it through its own web API (as root, like after the password prompt), then
 # check every byte against SHA256SUMS. GitHub's Mac runners have no USB ports, so the
-# disk image stands in for the stick (ARCHY47_USB_MAKER_TEST_DISK_IMAGES=1, test only).
+# disk image stands in for the stick (ARCHELON_USB_MAKER_TEST_DISK_IMAGES=1, test only).
 name: USB Maker on macOS
 
 on:
@@ -48,7 +48,7 @@ jobs:
         run: |
           mkdir -p "$RUNNER_TEMP/img" && cd "$RUNNER_TEMP/img"
           tag=$(gh release view -R "$GITHUB_REPOSITORY" --json tagName -q .tagName)
-          gh release download "$tag" -R "$GITHUB_REPOSITORY" -p 'archy47-*.iso*' -p SHA256SUMS
+          gh release download "$tag" -R "$GITHUB_REPOSITORY" -p 'archelon-*.iso*' -p SHA256SUMS
           ls -la
 
       - name: A used 8 GB "stick"
@@ -69,29 +69,29 @@ jobs:
           cat > "$RUNNER_TEMP/fake-bin/osascript" <<'PY'
           #!/usr/bin/env python3
           # Takes what the app hands osascript, checks it's the administrator-privileges
-          # dialog with Archy47's prompt, decodes the AppleScript string and runs that
+          # dialog with Archelon's prompt, decodes the AppleScript string and runs that
           # command as root (sudo), as clicking OK in the dialog would.
           import os, re, subprocess, sys
           script = sys.argv[sys.argv.index("-e") + 1]
           with open(os.environ["RUNNER_TEMP"] + "/osascript.log", "a") as log:
               log.write(script + "\n")
           m = re.fullmatch(r'do shell script "((?:[^"\\]|\\.)*)" with administrator privileges with prompt "([^"]*)"', script)
-          if not m or "Archy47 USB Maker" not in m.group(2):
+          if not m or "Archelon USB Maker" not in m.group(2):
               sys.exit("osascript stand-in: not the expected dialog: " + script)
           cmd = re.sub(r'\\(.)', r'\1', m.group(1))
-          sys.exit(subprocess.call(["sudo", "env", "ARCHY47_USB_MAKER_TEST_DISK_IMAGES=1", "/bin/sh", "-c", cmd]))
+          sys.exit(subprocess.call(["sudo", "env", "ARCHELON_USB_MAKER_TEST_DISK_IMAGES=1", "/bin/sh", "-c", cmd]))
           PY
           chmod +x "$RUNNER_TEMP/fake-bin/osascript"
-          mkdir -p "$RUNNER_TEMP/Archy47 USB's Maker"
-          cp "$RUNNER_TEMP/maker" "$RUNNER_TEMP/Archy47 USB's Maker/archy47-usb-maker"
+          mkdir -p "$RUNNER_TEMP/Archelon USB's Maker"
+          cp "$RUNNER_TEMP/maker" "$RUNNER_TEMP/Archelon USB's Maker/archelon-usb-maker"
 
       - name: Write it with the app
         run: |
           if [ "${{ matrix.mode }}" = user ]; then
-            PATH="$RUNNER_TEMP/fake-bin:$PATH" ARCHY47_USB_MAKER_TEST_DISK_IMAGES=1 \
-              "$RUNNER_TEMP/Archy47 USB's Maker/archy47-usb-maker" --no-browser --port 9000 > "$RUNNER_TEMP/maker.log" 2>&1 &
+            PATH="$RUNNER_TEMP/fake-bin:$PATH" ARCHELON_USB_MAKER_TEST_DISK_IMAGES=1 \
+              "$RUNNER_TEMP/Archelon USB's Maker/archelon-usb-maker" --no-browser --port 9000 > "$RUNNER_TEMP/maker.log" 2>&1 &
           else
-            sudo env ARCHY47_USB_MAKER_TEST_DISK_IMAGES=1 "$RUNNER_TEMP/maker" --no-browser --port 9000 > "$RUNNER_TEMP/maker.log" 2>&1 &
+            sudo env ARCHELON_USB_MAKER_TEST_DISK_IMAGES=1 "$RUNNER_TEMP/maker" --no-browser --port 9000 > "$RUNNER_TEMP/maker.log" 2>&1 &
           fi
           for i in $(seq 60); do
             tok=$(grep -oE '127.0.0.1:9000/[0-9a-f]+/' "$RUNNER_TEMP/maker.log" | head -1 | cut -d/ -f2) && [ -n "$tok" ] && break

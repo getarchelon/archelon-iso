@@ -26,7 +26,7 @@ func runElevated(args []string) error {
 			quoted = append(quoted, shellQuote(a))
 		}
 		script := `do shell script "` + appleEscape(strings.Join(quoted, " ")) + `" with administrator privileges ` +
-			`with prompt "Archy47 USB Maker needs your password to write to the USB stick."`
+			`with prompt "Archelon USB Maker needs your password to write to the USB stick."`
 		return exec.Command("osascript", "-e", script).Run()
 	}
 	if _, err := exec.LookPath("pkexec"); err != nil {

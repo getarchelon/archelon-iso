@@ -1,27 +1,27 @@
 #!/bin/bash
-# Build the Archy47 USB image. Runs as root on Arch Linux, or in a privileged
+# Build the Archelon USB image. Runs as root on Arch Linux, or in a privileged
 # archlinux container (that is how the GitHub Action runs it):
 #
 #   docker run --rm --privileged -v "$PWD:/build" -w /build archlinux:latest ./build.sh
 #
-# Output in out/: archy47-<version>-<date>-x86_64.iso (the Archy47 release, and the day
+# Output in out/: archelon-<version>-<date>-x86_64.iso (the Archelon release, and the day
 # its packages were taken), split into parts below 2 GiB when it is bigger (GitHub
 # release files must be smaller than that), SHA256SUMS, and build-info.env for the
 # GitHub Action (version, date, commit).
 #
 # What goes on the image:
-#   * a small live system (no desktop) that starts the Archy47 installer
-#   * every package Archy47 installs, for any GPU and any supported laptop, as a local
+#   * a small live system (no desktop) that starts the Archelon installer
+#   * every package Archelon installs, for any GPU and any supported laptop, as a local
 #     pacman repo, so installing needs no internet
 #   * Google Chrome, built here from the AUR package (Google's own download, checked)
-#   * Archy47 itself, with its shell and the Predator fan driver source prepared
+#   * Archelon itself, with its shell and the Predator fan driver source prepared
 # Package lists are split into words on purpose (SC2046); sh -c gets its arguments
 # as $1/$2 (SC2016); the counts only list pacman's own file names (SC2012).
 # shellcheck disable=SC2046,SC2016,SC2012
 set -Eeuo pipefail
 
-ARCHY47_REPO=${ARCHY47_REPO:-https://github.com/archylab/archy47.git}
-ARCHY47_REF=${ARCHY47_REF:-main}
+ARCHELON_REPO=${ARCHELON_REPO:-https://github.com/getarchelon/archelon-linux.git}
+ARCHELON_REF=${ARCHELON_REF:-main}
 here=$(cd "$(dirname "$0")" && pwd)
 work=${WORK:-$here/work}
 cache=${CACHE:-$here/cache}   # downloaded packages, kept between builds
@@ -39,17 +39,17 @@ sed -i -E 's/^#?ParallelDownloads.*/ParallelDownloads = 10/' /etc/pacman.conf
 # A container has no CPU-specific microcode or kernel; nothing here needs a reboot.
 pacman -Syu --noconfirm --needed archiso git base-devel python
 rm -rf "$work" && mkdir -p "$work" "$out"
-rm -f "$out"/archy47-* "$out"/SHA256SUMS "$out"/build-info.env   # an earlier build's files
+rm -f "$out"/archelon-* "$out"/SHA256SUMS "$out"/build-info.env   # an earlier build's files
 
 git config --global --add safe.directory "*"
-say "Archy47 source ($ARCHY47_REF)"
-src=$work/archy47
-git clone -q "$ARCHY47_REPO" "$src"
-git -C "$src" -c advice.detachedHead=false checkout -q "$ARCHY47_REF"
+say "Archelon source ($ARCHELON_REF)"
+src=$work/archelon
+git clone -q "$ARCHELON_REPO" "$src"
+git -C "$src" -c advice.detachedHead=false checkout -q "$ARCHELON_REF"
 version=$(cat "$src/VERSION" 2>/dev/null || echo dev)
 stamp=$(date -u +%Y.%m.%d)
 commit=$(git -C "$src" rev-parse --short HEAD)
-echo "Archy47 $version, image $stamp, $commit"
+echo "Archelon $version, image $stamp, $commit"
 
 say "Package list"
 lists=(base desktop gpu-intel gpu-amd gpu-nvidia gpu-nouveau gpu-generic apps)
@@ -70,7 +70,7 @@ comm -12 "$work/wanted.txt" "$work/available.txt" > "$work/packages.txt"
 echo "$(wc -l < "$work/packages.txt") packages asked for"
 
 say "Downloading packages and dependencies"
-repo=$work/airootfs/opt/archy47/repo
+repo=$work/airootfs/opt/archelon/repo
 mkdir -p "$repo" "$work/db" "$cache"
 # An empty package database makes pacman fetch every dependency, not just what this
 # container lacks. Where a dependency has several providers pacman picks the default.
@@ -90,12 +90,12 @@ for g in gpu-intel gpu-amd gpu-nvidia gpu-nouveau gpu-generic; do
 done
 
 say "Google Chrome"
-local_repo=$work/airootfs/opt/archy47/local
+local_repo=$work/airootfs/opt/archelon/local
 mkdir -p "$local_repo"
 id builder >/dev/null 2>&1 || useradd -m builder
 rm -rf /home/builder/google-chrome
 sudo -u builder git clone -q --depth 1 https://aur.archlinux.org/google-chrome.git /home/builder/google-chrome
-# Same check as the Archy47 installer: only Google's downloads, with a real checksum.
+# Same check as the Archelon installer: only Google's downloads, with a real checksum.
 log() { echo "  $*"; }
 # shellcheck source=/dev/null
 source <(sed -n '/^chrome_pkgbuild_ok()/,/^}/p' "$src/steps/22-chrome.sh")
@@ -124,26 +124,26 @@ sort -u "$work/files.txt" | while read -r _ f; do
   cp "$cache/$f.sig" "$repo/$f.sig"
 done
 echo "$(ls "$repo"/*.pkg.tar.zst | wc -l) packages, $(du -sh "$repo" | cut -f1)"
-repo-add -q "$repo/archy47.db.tar.gz" "$repo"/*.pkg.tar.zst
-repo-add -q "$local_repo/archy47-local.db.tar.gz" "$local_repo"/*.pkg.tar.zst
+repo-add -q "$repo/archelon.db.tar.gz" "$repo"/*.pkg.tar.zst
+repo-add -q "$local_repo/archelon-local.db.tar.gz" "$local_repo"/*.pkg.tar.zst
 ls "$local_repo"/*.pkg.tar.zst
 
-say "Archy47 Shell and drivers, prepared ahead"
+say "Archelon Shell and drivers, prepared ahead"
 mkdir -p "$src/prebuilt"
 "$src/shell/build.sh" "$src/prebuilt/shell"
 # The installed system uses this shell while its build inputs still match (steps/30-system.sh).
-# Same inputs, same order, as Archy47's steps/30-system.sh checks.
+# Same inputs, same order, as Archelon's steps/30-system.sh checks.
 { cat "$src"/VERSION "$src"/shell/build.sh "$src"/shell/rebrand.py
   find "$src"/shell/overlay -type f | LC_ALL=C sort | xargs cat; } | sha256sum | cut -d' ' -f1 > "$src/prebuilt/shell.key"
 eval "$(grep -E '^LINUWU_(REPO|COMMIT)=' "$src/hardware/predator-triton-500se/install.sh")"
 git clone -q "$LINUWU_REPO" "$src/prebuilt/linuwu-sense"
 git -C "$src/prebuilt/linuwu-sense" -c advice.detachedHead=false checkout -q "$LINUWU_COMMIT"
-printf 'Archy47 USB image %s (%s)\n' "$version" "$stamp" > "$src/prebuilt/from-usb"
-mkdir -p "$work/airootfs/opt/archy47"
-# As a tar archive: the image build drops file modes, and Archy47's scripts need theirs.
+printf 'Archelon USB image %s (%s)\n' "$version" "$stamp" > "$src/prebuilt/from-usb"
+mkdir -p "$work/airootfs/opt/archelon"
+# As a tar archive: the image build drops file modes, and Archelon's scripts need theirs.
 # No git history (half the size); get.sh turns the copy into a clone on the first update.
-tar -C "$work" --exclude=./archy47/.git -cf "$work/airootfs/opt/archy47/archy47.tar" ./archy47
-cp "$here/packages-base.txt" "$work/airootfs/opt/archy47/packages-base.txt"
+tar -C "$work" --exclude=./archelon/.git -cf "$work/airootfs/opt/archelon/archelon.tar" ./archelon
+cp "$here/packages-base.txt" "$work/airootfs/opt/archelon/packages-base.txt"
 
 say "Live system"
 profile=$work/profile
@@ -159,13 +159,13 @@ find "$s/multi-user.target.wants" -mindepth 1 ! -name pacman-init.service ! -nam
 rm -f "$profile"/airootfs/usr/local/bin/{Installation_guide,choose-mirror,livecd-sound}
 rm -rf "$profile/airootfs/usr/local/share/livecd-sound" "$profile/airootfs/etc/ssh" "$profile/airootfs/etc/motd"
 rm -f "$profile"/efiboot/loader/entries/0[23]-*.conf
-sed -i 's/^title.*/title    Install Archy47/' "$profile/efiboot/loader/entries/01-archiso-linux.conf"
+sed -i 's/^title.*/title    Install Archelon/' "$profile/efiboot/loader/entries/01-archiso-linux.conf"
 cp "$here/packages.x86_64" "$profile/packages.x86_64"
-# Archy47 artwork: its boot splash while the stick starts, and its name in the live system.
-th=$profile/airootfs/usr/share/plymouth/themes/archy47
+# Archelon artwork: its boot splash while the stick starts, and its name in the live system.
+th=$profile/airootfs/usr/share/plymouth/themes/archelon
 mkdir -p "$th" "$profile/airootfs/etc/plymouth"
-cp "$src"/branding/plymouth/archy47/* "$th/"
-printf '[Daemon]\nTheme=archy47\nShowDelay=0\n' > "$profile/airootfs/etc/plymouth/plymouthd.conf"
+cp "$src"/branding/plymouth/archelon/* "$th/"
+printf '[Daemon]\nTheme=archelon\nShowDelay=0\n' > "$profile/airootfs/etc/plymouth/plymouthd.conf"
 echo plymouth >> "$profile/packages.x86_64"
 hooks=$profile/airootfs/etc/mkinitcpio.conf.d/archiso.conf
 sed -i -E '/^HOOKS=/ s/\bmodconf\b/modconf kms plymouth/' "$hooks"
@@ -175,15 +175,15 @@ grep -q '^HOOKS=.*plymouth' "$hooks" || { echo "couldn't add the splash to $hook
 for e in "$profile"/efiboot/loader/entries/*.conf; do
   sed -i -E '/^options/ s/$/ quiet splash loglevel=3 vt.global_cursor_default=0/' "$e"
 done
-mkdir -p "$profile/airootfs/usr/share/archy47" "$profile/airootfs/etc/pacman.d/hooks"
-sed -e "s|@VERSION@|$version|" -e "s|@URL@|https://github.com/archylab/archy47|g" \
-  "$src/branding/os-release.in" > "$profile/airootfs/usr/share/archy47/os-release"
-# /etc/os-release belongs to the filesystem package, so point it at Archy47's at boot.
+mkdir -p "$profile/airootfs/usr/share/archelon" "$profile/airootfs/etc/pacman.d/hooks"
+sed -e "s|@VERSION@|$version|" -e "s|@URL@|https://github.com/getarchelon/archelon-linux|g" \
+  "$src/branding/os-release.in" > "$profile/airootfs/usr/share/archelon/os-release"
+# /etc/os-release belongs to the filesystem package, so point it at Archelon's at boot.
 mkdir -p "$profile/airootfs/etc/tmpfiles.d"
 # Relative, so it also resolves inside the image while it is being built.
-echo 'L+ /etc/os-release - - - - ../usr/share/archy47/os-release' > "$profile/airootfs/etc/tmpfiles.d/archy47.conf"
-echo archy47-installer > "$profile/airootfs/etc/hostname"
-cp "$src"/branding/logo/logo{.svg,-256.png,.ansi} "$profile/airootfs/usr/share/archy47/"
+echo 'L+ /etc/os-release - - - - ../usr/share/archelon/os-release' > "$profile/airootfs/etc/tmpfiles.d/archelon.conf"
+echo archelon-installer > "$profile/airootfs/etc/hostname"
+cp "$src"/branding/logo/logo{.svg,-256.png,.ansi} "$profile/airootfs/usr/share/archelon/"
 cp "$here/profiledef.sh" "$profile/profiledef.sh"
 cp -a "$here/airootfs/." "$profile/airootfs/"
 cp -a "$work/airootfs/." "$profile/airootfs/"
@@ -192,7 +192,7 @@ sed -i -e "s/@STAMP@/$version-$stamp/" -e "s/@LABEL@/$(date -u +%Y%m%d)/" "$prof
 say "Building the image"
 rm -rf "$work/mkarchiso"
 mkarchiso -v -r -w "$work/mkarchiso" -o "$out" "$profile"
-iso=$out/archy47-$version-$stamp-x86_64.iso
+iso=$out/archelon-$version-$stamp-x86_64.iso
 size=$(stat -c %s "$iso")
 echo "$(basename "$iso"): $((size / 1024 / 1024)) MiB"
 

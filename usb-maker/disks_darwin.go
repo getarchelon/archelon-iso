@@ -14,7 +14,7 @@ import (
 var (
 	diskLineRe = regexp.MustCompile(`(?m)^(/dev/disk\d+) \(external, physical\):`)
 	// For the end-to-end test on CI Macs only (no real stick there): an attached disk
-	// image stands in for one when ARCHY47_USB_MAKER_TEST_DISK_IMAGES=1.
+	// image stands in for one when ARCHELON_USB_MAKER_TEST_DISK_IMAGES=1.
 	imageLineRe = regexp.MustCompile(`(?m)^(/dev/disk\d+) \(disk image\):`)
 	bytesRe     = regexp.MustCompile(`\((\d+) Bytes\)`)
 )
@@ -39,7 +39,7 @@ func listDisks() ([]Disk, error) {
 		return nil, fmt.Errorf("diskutil: %w", err)
 	}
 	found := diskLineRe.FindAllStringSubmatch(string(out), -1)
-	if os.Getenv("ARCHY47_USB_MAKER_TEST_DISK_IMAGES") == "1" {
+	if os.Getenv("ARCHELON_USB_MAKER_TEST_DISK_IMAGES") == "1" {
 		if all, err := exec.Command("diskutil", "list").Output(); err == nil {
 			found = append(found, imageLineRe.FindAllStringSubmatch(string(all), -1)...)
 		}

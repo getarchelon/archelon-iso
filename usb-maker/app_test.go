@@ -66,7 +66,7 @@ func TestWriteNeedsAnImageFirst(t *testing.T) {
 // What the page says when the elevated writer ends: cancelled at the password prompt,
 // cut off partway, or finished.
 func TestWriteOutcomes(t *testing.T) {
-	img := &Image{Name: "archy47-0.1.0-2026.11.29-x86_64.iso", Size: 3_000_000_000}
+	img := &Image{Name: "archelon-0.1.0-2026.11.29-x86_64.iso", Size: 3_000_000_000}
 	progressArg := func(args []string) string {
 		for i, a := range args {
 			if a == "--progress" {
