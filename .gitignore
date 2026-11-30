@@ -4,3 +4,4 @@ cache/
 vm/
 usb-maker/dist/
 vm-askpass/
+vm-*/
