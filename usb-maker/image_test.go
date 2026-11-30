@@ -37,7 +37,7 @@ func TestNewerOrdersByVersionThenDate(t *testing.T) {
 	want := []string{
 		"archelon-0.10.0-2026.01.01-x86_64.iso", // 0.10 is newer than 0.9
 		"archelon-0.9.0-2026.12.31-x86_64.iso",
-		"archy47-0.3.0-2026.11.29-x86_64.iso", // from before the rename
+		"archy47-0.3.0-2026.11.29-x86_64.iso",        // from before the rename
 		"archelon-0.1.0-2026.12.07-x86_64.iso.part0", // weekly refresh of 0.1.0
 		"archelon-0.1.0-2026.11.29-x86_64.iso",
 		"archelon-2026.12.31-x86_64.iso", // from before version numbers
@@ -173,7 +173,7 @@ func TestLatestReleaseAndDownload(t *testing.T) {
 	gh := &fakeGitHub{
 		files: map[string][]byte{
 			iso + ".part0": data[:2<<20], iso + ".part1": data[2<<20:],
-			"SHA256SUMS":                  []byte(sha(data) + "  " + iso + "\n"),
+			"SHA256SUMS":                   []byte(sha(data) + "  " + iso + "\n"),
 			"archelon-usb-maker-linux-x64": []byte("binary"),
 		},
 		drop:     map[string]bool{iso + ".part0": true},
