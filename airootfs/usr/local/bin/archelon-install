@@ -368,6 +368,7 @@ if [[ -f /opt/archelon/build-time ]]; then
   if [[ $built =~ ^[0-9]+$ ]] && (($(date +%s) < built)); then
     log "clock $(date -u) is behind the image ($(date -u -d "@$built")); moving it forward"
     date -s "@$built" >/dev/null && hwclock --systohc 2>/dev/null || true
+    ((TEST)) && echo "ARCHELON-TEST: clock moved forward to $(date -u)"
   fi
 fi
 keyring_ready() {   # the whole listing first: grep -q ending early would fail gpg under pipefail
@@ -385,6 +386,7 @@ if ! keyring_ready; then
   log "pacman-init.service: $(systemctl is-active pacman-init.service 2>&1); setting the keyring up here"
   spin_text "$(title_fmt "$STEP_TITLE")  ${C_DIM}setting up the package keys$C_OFF"
   systemctl stop pacman-init.service 2>/dev/null || true
+  ((TEST)) && echo "ARCHELON-TEST: keyring set up by the installer"
   # Bounded, so a gpg-agent that hangs can't hang the install.
   run timeout 300 pacman-key --init || log "pacman-key --init failed"
   run timeout 300 pacman-key --populate archlinux || log "pacman-key --populate failed"

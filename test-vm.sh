@@ -12,6 +12,14 @@
 #    and the Spotlight browsing apps and answering (vm/shot-*.png).
 # Exits non-zero if the install or the first-boot setup fails, or the disk isn't an
 # encrypted btrfs, the firewall isn't on, or a rollback doesn't take after a restart.
+#
+# Harder conditions, each checked to have been handled with no one typing a command:
+#   CLOCK=2019-01-01  both VMs start with the clock that far behind (a flat CMOS battery):
+#                     the installer moves it up to the image's build time, the first boot
+#                     sets it from the network
+#   NOKEYS=1          the live system's keyring setup (pacman-init.service) never runs:
+#                     the installer sets the package keys up itself
+#   OFFLINE=1         no network while installing (the first boot is online again)
 # The container script is single-quoted on purpose: it expands inside the container.
 # shellcheck disable=SC2016
 set -Eeuo pipefail
@@ -23,6 +31,7 @@ minutes=${MINUTES:-20}
 # ASKPASS=1: no key file in the initramfs, so the disk password is typed at each start
 # (on the console before the first-boot setup, on the boot splash after it).
 askpass=${ASKPASS:-0}
+clock=${CLOCK:-} nokeys=${NOKEYS:-0} offline=${OFFLINE:-0}
 mkdir -p "$vm"
 if [[ $iso == *.part0 ]]; then
   cat "${iso%0}"* > "$vm/joined.iso"
@@ -31,6 +40,7 @@ fi
 iso=$(realpath "$iso")
 
 docker run --rm --device /dev/kvm -v "$iso:/image.iso:ro" -v "$vm:/vm" -e MINUTES="$minutes" -e ASKPASS="$askpass" \
+  -e CLOCK="$clock" -e NOKEYS="$nokeys" -e OFFLINE="$offline" \
   archlinux:latest bash -c '
 set -euo pipefail
 pacman -Sy --noconfirm --needed qemu-base qemu-hw-display-virtio-vga qemu-hw-display-virtio-gpu \
@@ -44,20 +54,25 @@ cp /usr/share/edk2/x64/OVMF_VARS.4m.fd vars.fd
 fw=(-drive if=pflash,format=raw,readonly=on,file=/usr/share/edk2/x64/OVMF_CODE.4m.fd
     -drive if=pflash,format=raw,file=vars.fd)
 common=(-enable-kvm -machine q35 -cpu host -m 6G -smp 4
-        -vga none -device virtio-vga,xres=1920,yres=1200
-        -nic user,model=virtio-net-pci)
+        -vga none -device virtio-vga,xres=1920,yres=1200)
+[[ -n $CLOCK ]] && common+=(-rtc "base=$CLOCK")
+net=(-nic user,model=virtio-net-pci)
+install_net=("${net[@]}")
+((OFFLINE)) && install_net=(-nic none)
 
-echo "== install (label $label)"
+echo "== install (label $label)${CLOCK:+, clock $CLOCK}$( ((NOKEYS)) && echo ", no keyring service")$( ((OFFLINE)) && echo ", offline")"
 start=$SECONDS
-timeout 1800 qemu-system-x86_64 "${common[@]}" "${fw[@]}" \
+timeout 1800 qemu-system-x86_64 "${common[@]}" "${install_net[@]}" "${fw[@]}" \
   -kernel vmlinuz-linux -initrd initramfs-linux.img \
-  -append "archisobasedir=arch archisolabel=$label archelon.test=1$( ((ASKPASS)) && echo " archelon.test.askpass=1")" \
+  -append "archisobasedir=arch archisolabel=$label archelon.test=1$( ((ASKPASS)) && echo " archelon.test.askpass=1")$( ((NOKEYS)) && echo " systemd.mask=pacman-init.service")" \
   -drive file=/image.iso,media=cdrom,readonly=on \
   -drive file=disk.qcow2,if=virtio \
   -display none -serial file:install-serial.log -no-reboot || true
 echo "   VM ran $((SECONDS - start))s"
 grep -a "ARCHELON-TEST" install-serial.log || { echo "   no result; last lines:"; tail -30 install-serial.log; exit 1; }
 grep -aq "ARCHELON-TEST: installed" install-serial.log || exit 1
+if ((NOKEYS)); then grep -aq "ARCHELON-TEST: keyring set up by the installer" install-serial.log || { echo "   NOKEYS: the installer did not set the keys up"; exit 1; }; fi
+if [[ -n $CLOCK ]]; then grep -aq "ARCHELON-TEST: clock moved forward" install-serial.log || { echo "   CLOCK: the installer did not move the clock"; exit 1; }; fi
 
 echo "== first boot and desktop (up to $MINUTES minutes)"
 keys() {   # type a string with sendkey
@@ -142,7 +157,7 @@ start=$SECONDS
     echo "sendkey esc"; sleep 2
   fi
   sleep 2; echo quit
-} | qemu-system-x86_64 "${common[@]}" "${fw[@]}" -drive file=disk.qcow2,if=virtio \
+} | qemu-system-x86_64 "${common[@]}" "${net[@]}" "${fw[@]}" -drive file=disk.qcow2,if=virtio \
       -display none -serial file:firstboot-serial.log -monitor stdio >/dev/null 2>&1 || true
 echo "   took $((SECONDS - start))s"
 python3 -c "
