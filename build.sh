@@ -132,9 +132,14 @@ say "Archelon Shell and drivers, prepared ahead"
 mkdir -p "$src/prebuilt"
 "$src/shell/build.sh" "$src/prebuilt/shell"
 # The installed system uses this shell while its build inputs still match (steps/30-system.sh).
-# Same inputs, same order, as Archelon's steps/30-system.sh checks.
-{ cat "$src"/VERSION "$src"/shell/build.sh "$src"/shell/rebrand.py
-  find "$src"/shell/overlay -type f | LC_ALL=C sort | xargs cat; } | sha256sum | cut -d' ' -f1 > "$src/prebuilt/shell.key"
+# The same key as Archelon's steps/30-system.sh checks: shell/key.sh since the shell's
+# source moved into the repo (0.9), the build inputs before that.
+if [[ -x $src/shell/key.sh ]]; then
+  "$src/shell/key.sh" > "$src/prebuilt/shell.key"
+else
+  { cat "$src"/VERSION "$src"/shell/build.sh "$src"/shell/rebrand.py
+    find "$src"/shell/overlay -type f | LC_ALL=C sort | xargs cat; } | sha256sum | cut -d' ' -f1 > "$src/prebuilt/shell.key"
+fi
 eval "$(grep -E '^LINUWU_(REPO|COMMIT)=' "$src/hardware/predator-triton-500se/install.sh")"
 git clone -q "$LINUWU_REPO" "$src/prebuilt/linuwu-sense"
 git -C "$src/prebuilt/linuwu-sense" -c advice.detachedHead=false checkout -q "$LINUWU_COMMIT"

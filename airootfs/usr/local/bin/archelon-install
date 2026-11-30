@@ -494,6 +494,15 @@ if [[ -f ~/.archelon-first-boot && $(tty) == /dev/tty1 ]]; then
     { echo "ARCHELON-TEST: root $(findmnt -no SOURCE,FSTYPE /)"
       echo "ARCHELON-TEST: disk $(lsblk -nro TYPE,FSTYPE | tr '\n' ' ')"
       echo "ARCHELON-TEST: firewall $(sudo ufw status | head -1)"
+      # Plugins: the built-ins enabled, and the sandbox holding (no io for a plugin).
+      archelon-plugin rebuild >/dev/null 2>&1
+      mkdir -p ~/.config/archelon/plugins/sandbox-check
+      printf 'id = "sandbox-check"\nname = "S"\nversion = "1.0.0"\n[[spotlight]]\ntitle = "S"\naction = "go"\n' \
+        > ~/.config/archelon/plugins/sandbox-check/plugin.toml
+      echo 'function go() io.open("/etc/passwd") end' > ~/.config/archelon/plugins/sandbox-check/main.lua
+      if archelon-plugin run sandbox-check go >/dev/null 2>&1; then sb=open; else sb=held; fi
+      rm -rf ~/.config/archelon/plugins/sandbox-check; archelon-plugin rebuild >/dev/null 2>&1
+      echo "ARCHELON-TEST: plugins $(archelon-plugin list 2>/dev/null | grep -c built-in) built-in, sandbox $sb"
       echo "ARCHELON-TEST: snapshots $(sudo snapper -c root list --columns number,description | tail -n +3 | wc -l)"
       sudo snapper -c root list --columns number,description | tail -4
       # Rollback: a snapshot, then a marker file, then back to the snapshot; after the

@@ -169,6 +169,12 @@ start=$SECONDS
     echo "sendkey esc"; sleep 1; echo "sendkey esc"; sleep 2
     echo "sendkey meta_l-spc"; sleep 3; keys "5 km in miles"; sleep 2; shot spotlight-answer
     echo "sendkey esc"; sleep 2
+    # Plugins: Spotlight › Plugins, the page of one plugin, and plugin entries in the search.
+    echo "sendkey meta_l-spc"; sleep 3; keys "plugins "; sleep 2; shot spotlight-plugins
+    keys "focus"; sleep 1; echo "sendkey ret"; sleep 2; shot spotlight-plugin-page
+    echo "sendkey esc"; sleep 1; echo "sendkey esc"; sleep 1; echo "sendkey esc"; sleep 2
+    echo "sendkey meta_l-spc"; sleep 3; keys "theme oce"; sleep 2; shot spotlight-plugin-entry
+    echo "sendkey esc"; sleep 2
   fi
   sleep 2; echo quit
 } | qemu-system-x86_64 "${common[@]}" "${net[@]}" "${fw[@]}" -drive file=disk.qcow2,if=virtio \
@@ -187,6 +193,8 @@ grep -aq "ARCHELON-TEST: first boot ok" firstboot-serial.log
 grep -aqE "ARCHELON-TEST: root /dev/mapper/root\[/@\] +btrfs" firstboot-serial.log || { echo "root: not encrypted btrfs on @"; exit 1; }
 grep -aq "ARCHELON-TEST: firewall Status: active" firstboot-serial.log || { echo "firewall: not active"; exit 1; }
 grep -aq "ARCHELON-TEST: rollback ok" firstboot-serial.log || { echo "rollback: not confirmed after the restart"; exit 1; }
+grep -aq "ARCHELON-TEST: plugins 5 built-in, sandbox held" firstboot-serial.log \
+  || { echo "plugins: $(grep -a "ARCHELON-TEST: plugins" firstboot-serial.log || echo no report)"; exit 1; }
 # Hardening, from the restart after the first-boot setup (AppArmor takes effect then).
 grep -aq "ARCHELON-TEST: hardening apparmor=Y kptr=2 kexec=1" firstboot-serial.log \
   || { echo "hardening: not in effect ($(grep -a "ARCHELON-TEST: hardening" firstboot-serial.log || echo no report))"; exit 1; }
