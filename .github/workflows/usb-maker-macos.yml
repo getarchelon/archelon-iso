@@ -48,7 +48,7 @@ jobs:
         run: |
           mkdir -p "$RUNNER_TEMP/img" && cd "$RUNNER_TEMP/img"
           tag=$(gh release view -R "$GITHUB_REPOSITORY" --json tagName -q .tagName)
-          gh release download "$tag" -R "$GITHUB_REPOSITORY" -p 'archelon-*.iso*' -p SHA256SUMS
+          gh release download "$tag" -R "$GITHUB_REPOSITORY" -p 'archelon-*.iso*' -p 'archy47-*.iso*' -p SHA256SUMS
           ls -la
 
       - name: A used 8 GB "stick"

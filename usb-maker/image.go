@@ -108,7 +108,7 @@ func findImages(dir string) []*Image {
 	var out []*Image
 	for _, e := range entries {
 		name := e.Name()
-		if !strings.HasPrefix(strings.ToLower(name), "archelon") {
+		if l := strings.ToLower(name); !strings.HasPrefix(l, "archelon") && !strings.HasPrefix(l, "archy47") {
 			continue
 		}
 		iso := name
@@ -130,8 +130,9 @@ func findImages(dir string) []*Image {
 }
 
 // Image names: archelon-<version>-<package date>-x86_64.iso, or the older
-// archelon-<date>-x86_64.iso from before Archelon had version numbers.
-var nameRe = regexp.MustCompile(`^archelon-(?:(\d+)\.(\d+)\.(\d+)-)?(\d{4})\.(\d{2})\.(\d{2})`)
+// archelon-<date>-x86_64.iso from before Archelon had version numbers. Images from
+// before the rename are called archy47-*; they sort the same way.
+var nameRe = regexp.MustCompile(`^(?:archelon|archy47)-(?:(\d+)\.(\d+)\.(\d+)-)?(\d{4})\.(\d{2})\.(\d{2})`)
 
 // imageKey orders images: version first (an unversioned image is older than any
 // versioned one), then the package date. Unrecognised names come last.
