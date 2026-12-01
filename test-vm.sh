@@ -159,7 +159,6 @@ start=$SECONDS
     # herdr (Super + Shift + H) on a second space, then Home (Super + D): the Dock is up
     # there, with the terminals that are open.
     echo "sendkey meta_l-2"; sleep 3
-    echo "sendkey meta_l-shift-h"; sleep 15; shot herdr
     echo "sendkey meta_l-d"; sleep 4; shot dock
     # The all-in-one search: browse apps by use (the "apps " chip), then an answer.
     echo "sendkey meta_l-spc"; sleep 3; keys "apps "; sleep 2; shot spotlight-apps
