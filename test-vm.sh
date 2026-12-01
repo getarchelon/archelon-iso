@@ -13,7 +13,7 @@
 #    mode), reports to the serial port and restarts.
 # 3. Desktop: logs in at the login screen and saves screenshots of the fresh desktop,
 #    the launcher, four colour themes (ending on the default, Ocean), tiled terminals,
-#    herdr, the Dock on Home, Beacon browsing apps and answering, Settings, the control
+#    the Dock on Home, Beacon browsing apps and answering, Settings, the control
 #    and notification centres and the lock screen (vm/shot-*.png).
 # Exits non-zero if the install or the first-boot setup fails, or the disk isn't an
 # encrypted btrfs, the firewall isn't on, or a rollback doesn't take after a restart.
@@ -156,7 +156,7 @@ start=$SECONDS
     echo "sendkey meta_l-ret"; sleep 9; keys btop; echo "sendkey ret"; sleep 3
     echo "sendkey meta_l-ret"; sleep 9; keys "ls -la /usr/share/archelon"; echo "sendkey ret"
     sleep 8; shot windows
-    # herdr (Super + Shift + H) on a second space, then Home (Super + D): the Dock is up
+    # A second space, then Home (Super + D): the Dock is up
     # there, with the terminals that are open.
     echo "sendkey meta_l-2"; sleep 3
     echo "sendkey meta_l-d"; sleep 4; shot dock
