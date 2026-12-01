@@ -1,7 +1,7 @@
 <p align="center"><img src="docs/logo.svg" width="96" alt="Archelon logo"></p>
 
 <h1 align="center">Archelon USB image</h1>
-<p align="center"><b>Install the agentic Arch Linux from a USB stick. No internet needed.</b></p>
+<p align="center"><b>Install Archelon, customisable and opinionated agentic Linux on Hyprland, from a USB stick. No internet needed.</b></p>
 
 <p align="center"><img src="https://raw.githubusercontent.com/getarchelon/archelon-linux/main/docs/screenshots/desktop.png" alt="The Archelon desktop: a flat black bar on the top edge, and clock, weather, calendar and agent-limit widgets over the Archelon wallpaper" width="860"></p>
 
