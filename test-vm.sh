@@ -3,13 +3,18 @@
 #
 #   ./test-vm.sh out/archelon-<date>-x86_64.iso        (or the first .part0: parts are joined)
 #
+# HOST=1 runs QEMU on this machine instead of in a container: no docker, so no sudo (it
+# needs qemu-base, qemu-hw-display-virtio-vga, edk2-ovmf, libarchive and read-write
+# /dev/kvm). KEEP_PPM=1 keeps the raw screen dumps next to the PNGs.
+#
 # 1. Install: boots the image with archelon.test=1, which installs onto a blank 40 GB disk
 #    with default answers (user "tester", password "tester") and powers off.
 # 2. First boot: logs in on the console; Archelon finishes setting up (unattended in test
 #    mode), reports to the serial port and restarts.
 # 3. Desktop: logs in at the login screen and saves screenshots of the fresh desktop,
-#    the launcher, four colour themes, tiled terminals, the Super ring (and its spaces)
-#    and the Spotlight browsing apps and answering (vm/shot-*.png).
+#    the launcher, four colour themes (ending on the default, Ocean), tiled terminals,
+#    herdr, the Dock on Home, Beacon browsing apps and answering, Settings, the control
+#    and notification centres and the lock screen (vm/shot-*.png).
 # Exits non-zero if the install or the first-boot setup fails, or the disk isn't an
 # encrypted btrfs, the firewall isn't on, or a rollback doesn't take after a restart.
 #
@@ -39,16 +44,14 @@ if [[ $iso == *.part0 ]]; then
 fi
 iso=$(realpath "$iso")
 
-docker run --rm --device /dev/kvm -v "$iso:/image.iso:ro" -v "$vm:/vm" -e MINUTES="$minutes" -e ASKPASS="$askpass" \
-  -e CLOCK="$clock" -e NOKEYS="$nokeys" -e OFFLINE="$offline" \
-  archlinux:latest bash -c '
+script='
 set -euo pipefail
-pacman -Sy --noconfirm --needed qemu-base qemu-hw-display-virtio-vga qemu-hw-display-virtio-gpu \
-  edk2-ovmf python-pillow >/dev/null
-cd /vm
+[[ -n ${HOST_RUN:-} ]] || pacman -Sy --noconfirm --needed qemu-base qemu-hw-display-virtio-vga \
+  qemu-hw-display-virtio-gpu edk2-ovmf python >/dev/null
+cd "$VM"
 rm -f disk.qcow2 vars.fd shot-* *-serial.log
-bsdtar -xf /image.iso --strip-components 3 arch/boot/x86_64/vmlinuz-linux arch/boot/x86_64/initramfs-linux.img
-label=$(dd if=/image.iso bs=1 skip=32808 count=32 status=none | tr -d " ")
+bsdtar -xf "$IMAGE" --strip-components 3 arch/boot/x86_64/vmlinuz-linux arch/boot/x86_64/initramfs-linux.img
+label=$(dd if="$IMAGE" bs=1 skip=32808 count=32 status=none | tr -d " ")
 qemu-img create -q -f qcow2 disk.qcow2 40G
 cp /usr/share/edk2/x64/OVMF_VARS.4m.fd vars.fd
 fw=(-drive if=pflash,format=raw,readonly=on,file=/usr/share/edk2/x64/OVMF_CODE.4m.fd
@@ -65,7 +68,7 @@ start=$SECONDS
 timeout 1800 qemu-system-x86_64 "${common[@]}" "${install_net[@]}" "${fw[@]}" \
   -kernel vmlinuz-linux -initrd initramfs-linux.img \
   -append "archisobasedir=arch archisolabel=$label archelon.test=1$( ((ASKPASS)) && echo " archelon.test.askpass=1")$( ((NOKEYS)) && echo " systemd.mask=pacman-init.service")" \
-  -drive file=/image.iso,media=cdrom,readonly=on \
+  -drive file="$IMAGE",media=cdrom,readonly=on \
   -drive file=disk.qcow2,if=virtio \
   -display none -serial file:install-serial.log -no-reboot || true
 echo "   VM ran $((SECONDS - start))s"
@@ -97,12 +100,12 @@ for c in sys.argv[1]:
     print(\"sendkey \" + m.get(c, c))
 " "$1" | while read -r k; do echo "$k"; sleep 0.08; done   # too fast and keys get dropped
 }
-shot() { echo "screendump /vm/shot-$1.ppm"; }
+shot() { echo "screendump $VM/shot-$1.ppm"; }
 # Mean brightness of the screen now (0-255). The text console is ~4, the login screen
 # (black, one small box) under 1.5, the desktop with its wallpaper well above 3.
 brightness() {
-  echo "screendump /vm/probe.ppm" >&3; sleep 2   # fd 3: the monitor, even inside $(...)
-  python3 -c "from PIL import Image, ImageStat; print(int(ImageStat.Stat(Image.open(\"/vm/probe.ppm\").convert(\"L\")).mean[0] * 10))" 2>/dev/null || echo 0
+  echo "screendump $VM/probe.ppm" >&3; sleep 2   # fd 3: the monitor, even inside $(...)
+  python3 "$TOOL" brightness "$VM/probe.ppm" 2>/dev/null || echo 0
 }
 # Wait (up to $2 seconds) until brightness, x10, is in [$1).
 wait_screen() {   # wait_screen LOW HIGH SECONDS
@@ -144,8 +147,8 @@ start=$SECONDS
     sleep 13; shot desktop
     echo "sendkey meta_l-spc"; sleep 4; shot launcher; echo "sendkey esc"; sleep 2
     # Each theme set from a terminal that then closes, so the desktop is clear; ends on
-    # the default, crimson.
-    for t in ember violet ocean crimson; do
+    # the default, ocean.
+    for t in ember violet crimson ocean; do
       echo "sendkey meta_l-ret"; sleep 9; keys "archelon-theme $t; exit"; echo "sendkey ret"
       sleep 12; shot "theme-$t"
     done
@@ -153,18 +156,11 @@ start=$SECONDS
     echo "sendkey meta_l-ret"; sleep 9; keys btop; echo "sendkey ret"; sleep 3
     echo "sendkey meta_l-ret"; sleep 9; keys "ls -la /usr/share/archelon"; echo "sendkey ret"
     sleep 8; shot windows
-    # A second space with a window, then Home (Super + D) for the rest.
+    # herdr (Super + Shift + H) on a second space, then Home (Super + D): the Dock is up
+    # there, with the terminals that are open.
     echo "sendkey meta_l-2"; sleep 3
-    echo "sendkey meta_l-ret"; sleep 9; keys fastfetch; echo "sendkey ret"; sleep 3
-    echo "sendkey meta_l-d"; sleep 4
-    # The Super ring: hold Super on its own (QEMU holds it for the given ms) and it opens
-    # at the pointer. Then again, pointing at "spaces" and out to the circle of a space.
-    echo "mouse_move -2000 -2000"; sleep 1; echo "mouse_move 900 560"; sleep 1
-    echo "sendkey meta_l 2600"; sleep 1.6; shot ring; sleep 2
-    echo "sendkey meta_l 5000"; sleep 1.0
-    echo "mouse_move 30 -45"; sleep 0.4; echo "mouse_move 30 -45"; sleep 0.6; shot ring-slice
-    echo "mouse_move 40 -60"; sleep 0.4; echo "mouse_move 40 -60"; sleep 0.9; shot ring-spaces
-    sleep 4; echo "sendkey meta_l-d"; sleep 4
+    echo "sendkey meta_l-shift-h"; sleep 15; shot herdr
+    echo "sendkey meta_l-d"; sleep 4; shot dock
     # The all-in-one search: browse apps by use (the "apps " chip), then an answer.
     echo "sendkey meta_l-spc"; sleep 3; keys "apps "; sleep 2; shot spotlight-apps
     echo "sendkey esc"; sleep 1; echo "sendkey esc"; sleep 2
@@ -199,13 +195,8 @@ start=$SECONDS
 } | qemu-system-x86_64 "${common[@]}" "${net[@]}" "${fw[@]}" -drive file=disk.qcow2,if=virtio \
       -display none -serial file:firstboot-serial.log -monitor stdio >/dev/null 2>&1 || true
 echo "   took $((SECONDS - start))s"
-python3 -c "
-import glob
-from PIL import Image
-for f in sorted(glob.glob(\"/vm/shot-*.ppm\")):
-    Image.open(f).save(f[:-4] + \".png\")
-"
-rm -f /vm/shot-*.ppm
+python3 "$TOOL" png "$VM"/shot-*.ppm
+((KEEP_PPM)) || rm -f "$VM"/shot-*.ppm
 grep -a "ARCHELON-TEST" firstboot-serial.log || { echo "first boot: no result"; tail -40 firstboot-serial.log; exit 1; }
 grep -aq "ARCHELON-TEST: first boot ok" firstboot-serial.log
 # Security: an encrypted btrfs root, the firewall on, snapshots, and a rollback that took.
@@ -218,4 +209,13 @@ grep -aq "ARCHELON-TEST: plugins 5 built-in, sandbox held" firstboot-serial.log 
 grep -aq "ARCHELON-TEST: hardening apparmor=Y kptr=2 kexec=1" firstboot-serial.log \
   || { echo "hardening: not in effect ($(grep -a "ARCHELON-TEST: hardening" firstboot-serial.log || echo no report))"; exit 1; }
 '
+if [[ ${HOST:-0} = 1 ]]; then
+  VM=$vm IMAGE=$iso TOOL=$here/vm-image.py HOST_RUN=1 MINUTES=$minutes ASKPASS=$askpass \
+    CLOCK=$clock NOKEYS=$nokeys OFFLINE=$offline KEEP_PPM=${KEEP_PPM:-0} bash -c "$script"
+else
+  docker run --rm --device /dev/kvm -v "$iso:/image.iso:ro" -v "$vm:/vm" -v "$here/vm-image.py:/vm-image.py:ro" \
+    -e VM=/vm -e IMAGE=/image.iso -e TOOL=/vm-image.py -e MINUTES="$minutes" -e ASKPASS="$askpass" \
+    -e CLOCK="$clock" -e NOKEYS="$nokeys" -e OFFLINE="$offline" -e KEEP_PPM="${KEEP_PPM:-0}" \
+    archlinux:latest bash -c "$script"
+fi
 echo "Screenshots in $vm"
