@@ -184,6 +184,14 @@ start=$SECONDS
     sleep 4; shot control-center; echo "sendkey esc"; sleep 2
     echo "sendkey meta_l-ret"; sleep 8; keys "notify-send Archelon hello; archelon-shell ipc call notifications toggle; exit"; echo "sendkey ret"
     sleep 4; shot notification-center; echo "sendkey esc"; sleep 2
+    # The capture toolbar (Alt + Shift + 5): record a selection to begin with, then a
+    # window; Enter records the selection, the same key stops it.
+    echo "sendkey meta_l-ret"; sleep 8; keys "ls -la /usr/share/archelon"; echo "sendkey ret"; sleep 2
+    echo "sendkey alt-shift-5"; sleep 3; shot capture-toolbar
+    echo "sendkey left"; sleep 1; shot capture-window
+    echo "sendkey right"; sleep 1; echo "sendkey ret"; sleep 5; shot capture-recording
+    echo "sendkey alt-shift-5"; sleep 4; shot capture-saved
+    echo "sendkey meta_l-q"; sleep 2
     # The lock screen: locked, a wrong password, then the right one.
     echo "sendkey meta_l-ret"; sleep 8; keys "archelon-shell ipc call lock lock; exit"; echo "sendkey ret"
     sleep 5; shot lock
