@@ -12,7 +12,7 @@
 # 2. First boot: logs in on the console; Archelon finishes setting up (unattended in test
 #    mode), reports to the serial port and restarts.
 # 3. Desktop: logs in at the login screen and saves screenshots of the fresh desktop,
-#    the launcher, four colour themes (ending on the default, Ocean), tiled terminals,
+#    the launcher, five colour themes (ending on the default, Ocean), tiled terminals,
 #    the Dock on Home, Beacon browsing apps and answering, Settings, the control
 #    and notification centres and the lock screen (vm/shot-*.png).
 # Exits non-zero if the install or the first-boot setup fails, or the disk isn't an
@@ -148,7 +148,7 @@ start=$SECONDS
     echo "sendkey meta_l-spc"; sleep 4; shot launcher; echo "sendkey esc"; sleep 2
     # Each theme set from a terminal that then closes, so the desktop is clear; ends on
     # the default, ocean.
-    for t in ember violet crimson ocean; do
+    for t in ember violet white crimson ocean; do
       echo "sendkey meta_l-ret"; sleep 9; keys "archelon-theme $t; exit"; echo "sendkey ret"
       sleep 12; shot "theme-$t"
     done
