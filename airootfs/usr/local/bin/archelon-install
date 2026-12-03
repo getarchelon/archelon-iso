@@ -21,7 +21,9 @@ export ARCHELON_ROOT ARCHELON_LOG=/tmp/archelon-install.log
 source "$ARCHELON_ROOT/lib/common.sh"
 # shellcheck source=/dev/null
 source "$ARCHELON_ROOT/lib/hardware.sh"
+# (40-hardware: hardware profiles, in releases before 0.11.)
 for s in 07-extras 20-packages 40-hardware; do
+  [[ -f $ARCHELON_ROOT/steps/$s.sh ]] || continue
   # shellcheck source=/dev/null
   source "$ARCHELON_ROOT/steps/$s.sh"
 done
@@ -325,14 +327,16 @@ stage "Archelon"
 detect_gpus
 NVIDIA_DRIVER=""
 ((${#NVIDIA_GPUS[@]})) && NVIDIA_DRIVER=$(nvidia_driver)
-PROFILE=$(match_profile || echo generic)
+PROFILE=generic
+declare -F match_profile >/dev/null && PROFILE=$(match_profile || echo generic)
 EXTRAS="" WITH_AI=1
 export NVIDIA_DRIVER PROFILE EXTRAS WITH_AI
 collect_packages
 mapfile -t -O "${#PKGS[@]}" PKGS < <(sed -e 's/#.*//' -e 's/[[:space:]]\+$//' -e '/^$/d' /opt/archelon/packages-base.txt)
 PKGS+=(google-chrome)
 # Only this CPU's microcode (packages-base.txt lists both). HW_CPU_VENDOR comes from
-# hw_scan, which collect_packages runs (lib/hardware.sh).
+# hw_scan, which collect_packages ran before 0.11; cpu_vendor (lib/hardware.sh) since.
+[[ -z ${HW_CPU_VENDOR:-} ]] && declare -F cpu_vendor >/dev/null && HW_CPU_VENDOR=$(cpu_vendor)
 case ${HW_CPU_VENDOR:-} in
   GenuineIntel) PKGS=("${PKGS[@]/amd-ucode/}") ;;
   AuthenticAMD) PKGS=("${PKGS[@]/intel-ucode/}") ;;

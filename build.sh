@@ -58,8 +58,10 @@ read_list() { sed -e 's/#.*//' -e 's/[[:space:]]\+$//' -e '/^$/d' "$1"; }
   for l in "${lists[@]}"; do read_list "$src/packages/$l.txt"; done
   for f in "$src"/hardware/*/packages.txt; do [[ -f $f ]] && read_list "$f"; done
   # Every package a hardware quirk can add (third column of hardware/quirks.conf), so the
-  # image installs offline on any machine.
-  sed -e 's/#.*//' "$src/hardware/quirks.conf" | awk -F'|' 'NF >= 3 {print $3}' | tr -s ' ' '\n' | sed '/^$/d'
+  # image installs offline on any machine. Archelon 0.11 dropped the quirks.
+  if [[ -f $src/hardware/quirks.conf ]]; then
+    sed -e 's/#.*//' "$src/hardware/quirks.conf" | awk -F'|' 'NF >= 3 {print $3}' | tr -s ' ' '\n' | sed '/^$/d'
+  fi
   # The base system the USB installer sets up, and both CPU microcode packages.
   read_list "$here/packages-base.txt"
 } | grep -v '^lib32-' | sort -u > "$work/wanted.txt"
@@ -140,9 +142,13 @@ else
   { cat "$src"/VERSION "$src"/shell/build.sh "$src"/shell/rebrand.py
     find "$src"/shell/overlay -type f | LC_ALL=C sort | xargs cat; } | sha256sum | cut -d' ' -f1 > "$src/prebuilt/shell.key"
 fi
-eval "$(grep -E '^LINUWU_(REPO|COMMIT)=' "$src/hardware/predator-triton-500se/install.sh")"
-git clone -q "$LINUWU_REPO" "$src/prebuilt/linuwu-sense"
-git -C "$src/prebuilt/linuwu-sense" -c advice.detachedHead=false checkout -q "$LINUWU_COMMIT"
+# The Predator's fan driver, for releases before 0.11 (which dropped hardware profiles).
+predator=$src/hardware/predator-triton-500se/install.sh
+if [[ -f $predator ]]; then
+  eval "$(grep -E '^LINUWU_(REPO|COMMIT)=' "$predator")"
+  git clone -q "$LINUWU_REPO" "$src/prebuilt/linuwu-sense"
+  git -C "$src/prebuilt/linuwu-sense" -c advice.detachedHead=false checkout -q "$LINUWU_COMMIT"
+fi
 printf 'Archelon USB image %s (%s)\n' "$version" "$stamp" > "$src/prebuilt/from-usb"
 # When this image was made: the installer never lets the clock run behind it (package
 # signatures would look like they're from the future).
