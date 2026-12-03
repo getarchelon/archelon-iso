@@ -156,6 +156,10 @@ start=$SECONDS
     echo "sendkey meta_l-ret"; sleep 9; keys btop; echo "sendkey ret"; sleep 3
     echo "sendkey meta_l-ret"; sleep 9; keys "ls -la /usr/share/archelon"; echo "sendkey ret"
     sleep 8; shot windows
+    # Mission Control (Super + Tab): the three terminals laid out side by side under the
+    # workspaces. Esc puts them back.
+    echo "sendkey meta_l-tab"; sleep 3; shot mission-control
+    echo "sendkey esc"; sleep 2
     # A second space, then Home (Super + D): the Dock is up
     # there, with the terminals that are open.
     echo "sendkey meta_l-2"; sleep 3
