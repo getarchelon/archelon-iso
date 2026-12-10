@@ -240,5 +240,10 @@ jobs:
           VERSION="$TAG" ../usb-maker/build.sh
           flags=(--latest)
           [ "$KIND" = prerelease ] && flags=(--prerelease --latest=false)
+          # Builds queue one at a time: one that decided before another published this
+          # release finds it there now, and stops rather than fail.
+          if gh release view "$TAG" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "$TAG was published by another build while this one waited"; exit 0
+          fi
           gh release create "$TAG" archelon-* SHA256SUMS ../usb-maker/dist/* --title "$title" \
             --notes-file notes.md "${flags[@]}"
