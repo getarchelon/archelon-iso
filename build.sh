@@ -52,7 +52,10 @@ commit=$(git -C "$src" rev-parse --short HEAD)
 echo "Archelon $version, image $stamp, $commit"
 
 say "Package list"
-lists=(base desktop gpu-intel gpu-amd gpu-nvidia gpu-nouveau gpu-generic apps)
+gpus=(gpu-intel gpu-amd gpu-nvidia gpu-nouveau gpu-generic)
+# A VM's virtio GPU (QEMU, UTM) has its own list since Archelon 0.13.
+[[ -f $src/packages/gpu-virtio.txt ]] && gpus+=(gpu-virtio)
+lists=(base desktop "${gpus[@]}" apps)
 read_list() { sed -e 's/#.*//' -e 's/[[:space:]]\+$//' -e '/^$/d' "$1"; }
 {
   for l in "${lists[@]}"; do read_list "$src/packages/$l.txt"; done
@@ -81,7 +84,7 @@ pacman -Sy --dbpath "$work/db" --noconfirm >/dev/null
 pacman -Sw --dbpath "$work/db" --cachedir "$cache" --noconfirm $(cat "$work/packages.txt")
 pacman -Sp --dbpath "$work/db" --print-format '%r %f' $(cat "$work/packages.txt") > "$work/files.txt"
 # Each GPU on its own too, in case a choice of provider differs from the full set.
-for g in gpu-intel gpu-amd gpu-nvidia gpu-nouveau gpu-generic; do
+for g in "${gpus[@]}"; do
   # shellcheck disable=SC2046
   pacman -Sw --dbpath "$work/db" --cachedir "$cache" --noconfirm \
     $(read_list "$here/packages-base.txt") $(read_list "$src/packages/base.txt") \
