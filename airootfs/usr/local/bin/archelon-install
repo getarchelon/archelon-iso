@@ -607,16 +607,23 @@ fi
 # And the next start goes to it even with the stick still in (BootNext, once).
 if [[ -n $boot_entry ]]; then
   if arch-chroot "$MNT" efibootmgr -q -n "$boot_entry" 2>/dev/null; then
-    ((TEST)) && echo "ARCHELON-TEST: boot entry $boot_entry, next start: $(arch-chroot "$MNT" efibootmgr -v 2>/dev/null | grep -m1 "^Boot$boot_entry" | grep -o 'HD([^)]*)')"
+    ((TEST)) && echo "ARCHELON-TEST: boot entry $boot_entry, next start: $(arch-chroot "$MNT" efibootmgr -v 2>/dev/null | grep "^Boot$boot_entry" | grep -o 'HD([^)]*)')"
   else
     log "couldn't set BootNext to $boot_entry"
   fi
 fi
+# CPU microcode: mkinitcpio's microcode hook (Arch's default) puts it in the initramfs.
+# Without the hook, both vendors' images go first (the kernel takes the one that fits).
 ucode=""
-[[ -f $MNT/boot/intel-ucode.img ]] && ucode="initrd  /intel-ucode.img"
-[[ -f $MNT/boot/amd-ucode.img ]] && ucode="initrd  /amd-ucode.img"
+if ! grep -qE '^HOOKS=.*\bmicrocode\b' "$conf"; then
+  for u in intel-ucode amd-ucode; do
+    [[ -f $MNT/boot/$u.img ]] && ucode+="${ucode:+$'\n'}initrd  /$u.img"
+  done
+fi
 printf 'default archelon.conf\ntimeout 0\nconsole-mode max\neditor no\n' > "$MNT/boot/loader/loader.conf"
-for e in archelon:initramfs-linux:"quiet loglevel=3" archelon-recovery:initramfs-linux-fallback:""; do
+# Recovery is the same image without quiet, so every message shows. Not the fallback
+# image: Arch's linux preset no longer builds one, and an entry pointing at it can't start.
+for e in archelon:initramfs-linux:"quiet loglevel=3" archelon-recovery:initramfs-linux:""; do
   IFS=: read -r name img opts <<<"$e"
   {
     echo "title   Archelon${name#archelon}"
