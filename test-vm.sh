@@ -13,7 +13,8 @@
 #    mode), reports to the serial port and restarts.
 # 3. Desktop: logs in at the login screen and saves screenshots of the fresh desktop,
 #    the launcher, five colour themes (ending on the default, Ocean), tiled terminals,
-#    the Dock on Home, Beacon browsing apps and answering, Settings, the control
+#    Files, the same windows floating (the Classic desktop) and snapped,
+#    the Dock on Home, Neovim opened from Beacon, Beacon browsing apps and answering, Settings, the control
 #    and notification centres and the lock screen (vm/shot-*.png).
 # Exits non-zero if the install or the first-boot setup fails, or the disk isn't an
 # encrypted btrfs, the firewall isn't on, or a rollback doesn't take after a restart.
@@ -160,6 +161,17 @@ start=$SECONDS
     # workspaces. Esc puts them back.
     echo "sendkey meta_l-tab"; sleep 3; shot mission-control
     echo "sendkey esc"; sleep 2
+    # Files, tiled beside the terminals: no window buttons in its header.
+    echo "sendkey meta_l-e"; sleep 6; shot files-tiled
+    # The Classic desktop (Super + Shift + K): the same windows float where they were,
+    # each with its titlebar (built at login; given a minute more in case it is not yet).
+    echo "sendkey meta_l-shift-k"; sleep 75; shot floating
+    # Snap the window in front to the left half (Super + Alt + Left): Snap Assist offers
+    # the others for the right.
+    echo "sendkey meta_l-alt-left"; sleep 3; shot floating-snap
+    echo "sendkey esc"; sleep 1
+    # Back to tiling for the pictures after this.
+    echo "sendkey meta_l-shift-k"; sleep 3
     # A second space, then Home (Super + D): the Dock is up
     # there, with the terminals that are open.
     echo "sendkey meta_l-2"; sleep 3
@@ -169,6 +181,10 @@ start=$SECONDS
     echo "sendkey esc"; sleep 1; echo "sendkey esc"; sleep 2
     echo "sendkey meta_l-spc"; sleep 3; keys "5 km in miles"; sleep 2; shot spotlight-answer
     echo "sendkey esc"; sleep 2
+    # Neovim from Beacon: an app that runs in a terminal (archelon-terminal: foot here,
+    # in a VM; Ghostty with a graphics card). It opens with the Archelon config; :q closes.
+    echo "sendkey meta_l-spc"; sleep 3; keys "neovim"; sleep 2; echo "sendkey ret"; sleep 8; shot neovim
+    echo "sendkey esc"; echo "sendkey shift-semicolon"; keys q; echo "sendkey ret"; sleep 2
     # Plugins: Spotlight › Plugins, the page of one plugin, and plugin entries in the search.
     echo "sendkey meta_l-spc"; sleep 3; keys "plugins "; sleep 2; shot spotlight-plugins
     keys "focus"; sleep 1; echo "sendkey ret"; sleep 2; shot spotlight-plugin-page

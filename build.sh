@@ -80,6 +80,21 @@ mkdir -p "$repo" "$work/db" "$cache"
 # An empty package database makes pacman fetch every dependency, not just what this
 # container lacks. Where a dependency has several providers pacman picks the default.
 pacman -Sy --dbpath "$work/db" --noconfirm >/dev/null
+# Only a Hyprland this Archelon was tested with (packages/hyprland-tested.txt, since 0.15):
+# a newer one could leave a fresh install at a blank screen. The image waits for a release
+# that lists it, as installs' updates do (archelon-update).
+if [[ -f $src/lib/hyprland.sh && -f $src/packages/hyprland-tested.txt ]]; then
+  # shellcheck source=/dev/null
+  source "$src/lib/hyprland.sh"
+  HYPRLAND_TESTED=$src/packages/hyprland-tested.txt   # read by hyprland_is_tested
+  export HYPRLAND_TESTED
+  hl=$(pacman -Si --dbpath "$work/db" hyprland | awk -F': ' '/^Version/ { print $2; exit }')
+  if ! hyprland_is_tested "$hl"; then
+    echo "Hyprland $hl isn't tested with Archelon $version (packages/hyprland-tested.txt); not building" >&2
+    exit 1
+  fi
+  echo "Hyprland $hl: tested with Archelon $version"
+fi
 # shellcheck disable=SC2046
 pacman -Sw --dbpath "$work/db" --cachedir "$cache" --noconfirm $(cat "$work/packages.txt")
 pacman -Sp --dbpath "$work/db" --print-format '%r %f' $(cat "$work/packages.txt") > "$work/files.txt"
