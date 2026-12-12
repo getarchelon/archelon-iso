@@ -221,7 +221,7 @@ jobs:
             get="Download \`$iso\` and \`SHA256SUMS\`."
           fi
           cat > notes.md <<NOTES
-          <p align="center"><img src="https://raw.githubusercontent.com/$GITHUB_REPOSITORY/main/docs/logo.svg" width="72" alt="Archelon logo"></p>
+          <p align="center"><img src="https://raw.githubusercontent.com/$GITHUB_REPOSITORY/main/docs/logo.svg" width="110" alt="Archelon logo"></p>
 
           $what Archelon commit \`$commit\`, packages of $stamp.
 
