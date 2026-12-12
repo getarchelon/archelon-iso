@@ -1,4 +1,4 @@
-<p align="center"><img src="docs/logo.svg" width="96" alt="Archelon logo"></p>
+<p align="center"><img src="docs/logo.svg" width="154" alt="Archelon logo: a pixel-art sea turtle swimming side on"></p>
 
 <h1 align="center">Archelon USB image</h1>
 <p align="center"><b>Install Archelon, customisable and opinionated agentic Linux on Hyprland, from a USB stick. No internet needed.</b></p>
